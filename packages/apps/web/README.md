@@ -66,7 +66,7 @@ pnpm --filter @open-base/sdk build   # wasm-pack → crates/open-base-sdk/pkg/
 OPEN_BASE_DATA=/tmp/open-base-demo PORT=8090 JWT_SECRET=dev ./target/debug/open-base serve
 
 # 3. Demo app
-cd packages/app && pnpm install && pnpm dev       # http://localhost:3001
+cd packages/apps/web && pnpm install && pnpm dev       # http://localhost:3001
 ```
 
 Configure the server URL with `NEXT_PUBLIC_OPEN_BASE_URL` (default

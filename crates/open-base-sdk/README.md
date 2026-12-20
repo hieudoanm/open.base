@@ -8,7 +8,7 @@ One crate, two consumers:
 
 - **Rust** — async client for native targets _and_ `wasm32-unknown-unknown`
 - **JavaScript** — the same code compiled to WebAssembly and consumed through
-  this package (`@open-base/sdk`) by `packages/app` and any bundler/Node ≥22
+  this package (`@open-base/sdk`) by `packages/apps/web` and any bundler/Node ≥22
 
 ## Rust usage
 

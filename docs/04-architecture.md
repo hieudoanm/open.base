@@ -15,7 +15,7 @@
   JS facade (`wasm-pack build` → `pkg/`).
 - **`crates/open-base`** — thin binary: `serve` (HTTP), `mcp serve`
   (stdio/`--http`/`--kv`), `db`, `kv`.
-- **JS workspace** — `packages/landing` (site + docs), `packages/app`
+- **JS workspace** — `packages/landing` (site + docs), `packages/apps/web`
   (demo SPA on `workspace:*` SDK).
 
 ---

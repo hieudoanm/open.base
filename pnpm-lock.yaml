@@ -213,7 +213,7 @@ importers:
         specifier: 0.15.2
         version: 0.15.2
 
-  packages/app:
+  packages/apps/web:
     dependencies:
       '@open-base/sdk':
         specifier: workspace:*

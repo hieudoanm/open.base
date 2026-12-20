@@ -17,4 +17,4 @@
 | KV server           | `open-base kv` TCP listener, Redis-style protocol                   |
 | SDK                 | `@open-base/sdk` Rust + WASM JS client                              |
 | Landing + docs      | `packages/landing` marketing + `/docs` → GitHub Pages               |
-| Demo app            | `packages/app` live SPA on :3001                                    |
+| Demo app            | `packages/apps/web` live SPA on :3001                               |

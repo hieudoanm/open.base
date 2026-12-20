@@ -20,7 +20,7 @@ Inspired by PocketBase and Supabase; see the feature comparison in
 | `crates/open-base`          | Thin binary: `open-base` / `open-base serve` → HTTP, `open-base mcp serve` → MCP.                                                                                            |
 | `.github/workflows/ci.yaml` | Pages deploy + release binary jobs.                                                                                                                                          |
 | `packages/landing`          | Next.js + Tailwind landing page **and** docs site (`/docs/*`) → GitHub Pages. See `packages/landing/AGENTS.md`.                                                              |
-| `packages/app`              | `@open-base/app` — live demo SPA (Next.js + Tailwind + DaisyUI) exercising the SDK via `workspace:*`. `npm run dev` → :3001. See `packages/app/AGENTS.md`.                   |
+| `packages/apps/web`         | `@open-base/app` — live demo SPA (Next.js + Tailwind + DaisyUI) exercising the SDK via `workspace:*`. `npm run dev` → :3001. See `packages/apps/web/AGENTS.md`.              |
 
 ## Commands
 

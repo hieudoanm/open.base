@@ -69,14 +69,14 @@ See [`01-requirements.md`](01-requirements.md).
 
 ## 6. Application surface
 
-| Surface            | Purpose                                            |
-| ------------------ | -------------------------------------------------- |
-| `open-base serve`  | HTTP API + embedded admin dashboard + OpenAPI docs |
-| `open-base mcp`    | MCP stdio / streamable-HTTP server                 |
-| `open-base db`     | DBML → SQL / Mermaid / SVG converter               |
-| `open-base kv`     | Redis-style TCP key-value listener                 |
-| `packages/landing` | Marketing + `/docs` site → GitHub Pages            |
-| `packages/app`     | Live demo SPA exercising `@open-base/sdk`          |
+| Surface             | Purpose                                            |
+| ------------------- | -------------------------------------------------- |
+| `open-base serve`   | HTTP API + embedded admin dashboard + OpenAPI docs |
+| `open-base mcp`     | MCP stdio / streamable-HTTP server                 |
+| `open-base db`      | DBML → SQL / Mermaid / SVG converter               |
+| `open-base kv`      | Redis-style TCP key-value listener                 |
+| `packages/landing`  | Marketing + `/docs` site → GitHub Pages            |
+| `packages/apps/web` | Live demo SPA exercising `@open-base/sdk`          |
 
 ## 7. Technical architecture
 

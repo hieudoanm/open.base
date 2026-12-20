@@ -10,4 +10,4 @@
   `uploads/`) — back up by copying the directory while stopped.
 - **Docs site:** `packages/landing` static export → GitHub Pages at
   `/open.base` (`BASE_PATH=/open.base`).
-- **Demo app:** `packages/app` dev server on :3001.
+- **Demo app:** `packages/apps/web` dev server on :3001.
