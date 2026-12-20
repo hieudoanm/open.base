@@ -1,0 +1,106 @@
+name: CI / Landing
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ['master']
+    paths:
+      - 'packages/landing/**'
+      - '.github/workflows/ci-landing.yaml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - 'package.json'
+      - 'assets/**'
+      - 'scripts/**'
+  pull_request:
+    paths:
+      - 'packages/landing/**'
+      - '.github/workflows/ci-landing.yaml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - 'package.json'
+      - 'assets/**'
+      - 'scripts/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-landing-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  landing-build:
+    name: Landing - Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 12.30.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck landing
+        run: pnpm --filter @open-base/landing run typecheck
+
+      - name: Lint landing
+        run: pnpm --filter @open-base/landing run lint
+
+      - name: Test landing
+        run: pnpm --filter @open-base/landing run test
+
+      - name: Build landing (Next.js static export)
+        run: pnpm --filter @open-base/landing run build
+
+      - name: Delete stale Pages artifacts
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: context.runId,
+            });
+            for (const artifact of data.artifacts.filter((a) => a.name === "github-pages" && !a.expired)) {
+              await github.rest.actions.deleteArtifact({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                artifact_id: artifact.id,
+              });
+            }
+
+      - name: Upload landing artifact
+        if: github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: packages/landing/out
+
+  landing-deploy:
+    name: Landing - Deploy
+    needs: landing-build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v5.0.1
