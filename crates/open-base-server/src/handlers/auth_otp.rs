@@ -19,11 +19,7 @@ async fn login_response_for(
         .map_err(|e| AppError::Internal(e.to_string()))?;
     let user =
         db::get_user(&conn, user_id)?.ok_or_else(|| AppError::NotFound("user not found".into()))?;
-    let token = auth::issue_token(&user.id, &user.email)?;
-    Ok(Json(open_base_core::models::LoginResponse {
-        user: auth::user_response(&user),
-        token,
-    }))
+    Ok(Json(auth::session_login_response(&conn, &user)?))
 }
 
 /// POST /api/auth/request-otp — sends a one-time code to the email.

@@ -37,7 +37,7 @@ async fn test_collection_crud() {
 
     let body = serde_json::json!({"name": "posts", "schema": "{\"title\":\"string\"}"});
     let (status, _) = request(&app, "POST", "/api/collections", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let (status, value) = get_json(&app, "/api/collections", Some(&token)).await;
     assert_eq!(status, StatusCode::OK);
@@ -67,7 +67,7 @@ async fn test_record_crud() {
 
     let body = serde_json::json!({"name": "items"});
     let (status, _) = request(&app, "POST", "/api/collections", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let body = serde_json::json!({"data": {"name": "item1", "value": 42}});
     let (status, value) = request(
@@ -78,7 +78,7 @@ async fn test_record_crud() {
         Some(body),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let rec_id = value["id"].as_str().unwrap_or("").to_string();
     assert!(!rec_id.is_empty());
 
@@ -132,6 +132,118 @@ async fn test_record_crud() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_record_patch_merges_and_put_replaces() {
+    let (app, state) = test_app_with_state().await;
+    let token = register_admin(&app, &state).await;
+
+    let body = serde_json::json!({"name": "items"});
+    let (status, _) = request(&app, "POST", "/api/collections", Some(&token), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let body = serde_json::json!({"data": {"name": "item1", "value": 42, "nested": {"a": 1, "keep": true}}});
+    let (status, value) = request(
+        &app,
+        "POST",
+        "/api/collections/items/records",
+        Some(&token),
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let rec_id = value["id"].as_str().unwrap().to_string();
+    let path = format!("/api/collections/items/records/{rec_id}");
+
+    // PATCH recursively merges objects: absent fields are preserved.
+    let body = serde_json::json!({"data": {"value": 99, "nested": {"a": 2}}});
+    let (status, value) = request(&app, "PATCH", &path, Some(&token), Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["data"]["name"], "item1");
+    assert_eq!(value["data"]["value"], 99);
+    assert_eq!(value["data"]["nested"]["a"], 2);
+    assert_eq!(value["data"]["nested"]["keep"], true);
+
+    // PUT is wholesale replacement: omitted fields disappear.
+    let body = serde_json::json!({"data": {"name": "replacement"}});
+    let (status, value) = request(&app, "PUT", &path, Some(&token), Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["data"]["name"], "replacement");
+    assert!(value["data"].get("value").is_none());
+    assert!(value["data"].get("nested").is_none());
+}
+
+#[tokio::test]
+async fn test_persistent_sessions_refresh_rotation_and_revocation() {
+    let app = test_app().await;
+    let body = serde_json::json!({"email": "session@test.com", "password": "password123"});
+    let (status, _) = post_json(&app, "/api/auth/register", body.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, login) = post_json(&app, "/api/auth/login", body).await;
+    assert_eq!(status, StatusCode::OK);
+    let access = login["token"].as_str().unwrap().to_string();
+    let refresh = login["refresh_token"].as_str().unwrap().to_string();
+    let session_id = login["session_id"].as_str().unwrap().to_string();
+    assert!(!refresh.is_empty());
+    assert!(!session_id.is_empty());
+
+    let (status, rotated) = request(
+        &app,
+        "POST",
+        "/api/auth/refresh",
+        None,
+        Some(serde_json::json!({"refresh_token": refresh})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let rotated_refresh = rotated["refresh_token"].as_str().unwrap().to_string();
+    assert_ne!(rotated_refresh, refresh);
+    assert_eq!(rotated["session_id"], session_id);
+
+    // Rotation is one-time: replaying the old refresh token is rejected.
+    let (status, _) = request(
+        &app,
+        "POST",
+        "/api/auth/refresh",
+        None,
+        Some(serde_json::json!({"refresh_token": refresh})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let new_access = rotated["token"].as_str().unwrap().to_string();
+    let (status, sessions) = get_json(&app, "/api/auth/sessions", Some(&new_access)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    assert_eq!(sessions[0]["id"], session_id);
+    assert_eq!(sessions[0]["revoked_at"], "");
+    assert!(!sessions[0]["last_used_at"].as_str().unwrap().is_empty());
+
+    let (status, _) = request(
+        &app,
+        "DELETE",
+        &format!("/api/auth/sessions/{session_id}"),
+        Some(&new_access),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, _) = request(
+        &app,
+        "POST",
+        "/api/auth/refresh",
+        None,
+        Some(serde_json::json!({"refresh_token": rotated_refresh})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Access JWTs are bound to the server-side session, so revocation also
+    // prevents further API use even before the JWT expiry.
+    let (status, _) = get_json(&app, "/api/auth/sessions", Some(&access)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

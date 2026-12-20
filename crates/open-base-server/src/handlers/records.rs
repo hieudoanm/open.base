@@ -10,7 +10,7 @@ pub async fn create_record(
     State(state): State<std::sync::Arc<AppState>>,
     Path(name): Path<String>,
     Json(mut req): Json<CreateRecordRequest>,
-) -> std::result::Result<Json<Record>, AppError> {
+) -> std::result::Result<(StatusCode, Json<Record>), AppError> {
     let claims = extract_claims(&headers)?;
     let conn = state
         .db
@@ -20,6 +20,7 @@ pub async fn create_record(
     rbac::require_role(&conn, &claims.user_id, &name, "editor")?;
     let collection = db::get_collection(&conn, &name)?
         .ok_or_else(|| AppError::NotFound("collection not found".into()))?;
+    db::apply_schema_defaults(&mut req.data, &collection.schema);
     db::validate_data(&req.data, &collection.schema)?;
     let auth = record_auth_ctx(&conn, &claims);
     // create rule evaluates against the *incoming* record payload
@@ -61,20 +62,39 @@ pub async fn create_record(
     let id = req
         .id
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string().replace('-', ""));
-    let rec = db::insert_record(&conn, &name, &id, &req.data)?;
+    enforce_field_write_rules(
+        &conn,
+        &name,
+        &collection.schema,
+        &id,
+        &req.data,
+        None,
+        &auth,
+        &claims.user_id,
+    )?;
+    let mut rec = db::insert_record(&conn, &name, &id, &req.data)?;
     webhook::dispatch_event(
         &state,
         webhook::EVENT_RECORD_CREATE,
         webhook::webhook_record_data(&name, &rec),
     );
+    let subscribers = websocket::subscription_snapshot(&state.ws_hub, &name).await;
     websocket::broadcast_record(
-        &state.ws_hub,
+        &subscribers,
+        &conn,
         &name,
         "create",
         &serde_json::to_value(&rec).unwrap_or(Value::Null),
-    )
-    .await;
-    Ok(Json(rec))
+    );
+    apply_field_read_rules(
+        &conn,
+        &name,
+        &collection.schema,
+        &mut rec,
+        &auth,
+        &claims.user_id,
+    )?;
+    Ok((StatusCode::CREATED, Json(rec)))
 }
 
 pub async fn list_records(
@@ -127,8 +147,26 @@ pub async fn list_records(
     )?;
 
     let mut records = records;
+    // Mask base fields before expansion so a protected relation id cannot be
+    // used to infer or embed its target. Target rows are separately authorized
+    // and masked inside expand_records.
+    apply_field_read_rules_page(
+        &conn,
+        &name,
+        &collection.schema,
+        &mut records.records,
+        &auth,
+        &claims.user_id,
+    )?;
     if let Some(expand) = params.expand.as_deref().filter(|e| !e.trim().is_empty()) {
-        expand_records(&conn, &mut records.records, expand)?;
+        expand_records(
+            &conn,
+            &collection,
+            &mut records.records,
+            expand,
+            &auth,
+            &claims.user_id,
+        )?;
     }
     Ok(Json(records))
 }

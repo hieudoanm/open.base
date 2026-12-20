@@ -14,7 +14,7 @@ async fn test_bucket_crud() {
 
     let body = serde_json::json!({"name": "avatars"});
     let (status, value) = request(&app, "POST", "/api/buckets", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     assert_eq!(value["name"], "avatars");
 
     let (status, value) = get_json(&app, "/api/buckets", Some(&token)).await;
@@ -40,11 +40,11 @@ async fn test_file_upload_download_delete() {
 
     let body = serde_json::json!({"name": "photos"});
     let (status, _) = request(&app, "POST", "/api/buckets", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let content = b"Hello, World!";
     let (status, value) = upload_file(&app, "photos", "hello.txt", content, &token).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let file_id = value["id"].as_str().unwrap_or("").to_string();
     assert!(!file_id.is_empty());
     assert_eq!(value["filename"], "hello.txt");
@@ -125,7 +125,7 @@ async fn test_bucket_duplicate() {
         Some(body.clone()),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let (status, _) = request(&app, "POST", "/api/buckets", Some(&token), Some(body)).await;
     assert_eq!(status, StatusCode::CONFLICT);

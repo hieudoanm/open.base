@@ -38,9 +38,9 @@ fn test_get_schema_fields_type_mappings() {
 }
 
 #[test]
-fn test_get_schema_fields_unknown_type_defaults_to_text() {
-    let fields = get_schema_fields(r#"{"x": "unknown_type"}"#);
-    assert_eq!(fields, vec![("x".to_string(), "TEXT".to_string())]);
+fn test_schema_unknown_type_is_rejected() {
+    assert!(validate_schema(r#"{"x": "unknown_type"}"#).is_err());
+    assert!(get_schema_fields(r#"{"x": "unknown_type"}"#).is_empty());
 }
 
 #[test]

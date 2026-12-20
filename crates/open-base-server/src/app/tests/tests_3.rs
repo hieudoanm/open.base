@@ -11,7 +11,7 @@ async fn test_webhook_crud() {
         "events": ["record.create", "record.delete"]
     });
     let (status, value) = request(&app, "POST", "/api/webhooks", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let hook_id = value["id"].as_str().unwrap_or("").to_string();
     assert!(!hook_id.is_empty(), "expected webhook id");
 
@@ -121,7 +121,7 @@ async fn test_webhook_logs() {
         "events": ["record.create"]
     });
     let (status, value) = request(&app, "POST", "/api/webhooks", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let hook_id = value["id"].as_str().unwrap_or("").to_string();
 
     let (status, value) = request(

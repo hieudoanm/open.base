@@ -19,7 +19,7 @@ pub async fn handle_export(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
 ) -> std::result::Result<Json<ExportData>, AppError> {
-    crate::handlers::extract_claims(&headers)?;
+    crate::rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -35,7 +35,7 @@ pub async fn handle_import(
     Query(query): Query<ImportQuery>,
     Json(data): Json<ExportData>,
 ) -> std::result::Result<Json<Value>, AppError> {
-    crate::handlers::extract_claims(&headers)?;
+    crate::rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let skip_existing = query.skip_existing.unwrap_or(false);
     let conn = state
         .db

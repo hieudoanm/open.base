@@ -13,7 +13,7 @@ async fn test_notifications_and_logs() {
             json!({"title": "Test", "body": "Body", "type": "info"}),
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     let n = r.json::<Value>().await.unwrap();
     let nid = n["id"].as_str().unwrap().to_string();
     assert_eq!(n["title"], "Test");
@@ -52,7 +52,7 @@ async fn test_notifications_and_logs() {
             json!({"title": "X", "type": "warning"}),
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     let r = svr.delete_auth("/api/notifications", &token).await;
     assert_eq!(r.status(), StatusCode::OK);
 
@@ -71,7 +71,7 @@ async fn test_notifications_and_logs() {
             json!({"level": "info", "message": "test log entry"}),
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     assert_eq!(
         r.json::<Value>().await.unwrap()["message"],
         "test log entry"

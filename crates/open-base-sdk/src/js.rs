@@ -18,7 +18,7 @@ use wasm_bindgen::prelude::*;
 use crate::OpenBase as RustOpenBase;
 use crate::auth::{Credentials, UpdateMeOptions};
 use crate::error::OpenBaseError;
-use crate::files::FileTokenOptions;
+use crate::files::{FileTokenOptions, UploadOptions};
 use crate::http::ClientOptions;
 use crate::types::{
     Collection, CollectionRules, FlagEvaluation, FlagPatch, FlagUpsert, ListOptions, RealtimeEvent,
@@ -67,25 +67,33 @@ impl OpenBase {
     /// `new OpenBase({ url, token? })` — or `new OpenBase("http://…")`.
     #[wasm_bindgen(constructor)]
     pub fn new(opts: JsValue) -> Self {
-        let (url, token) = if opts.is_string() {
-            (opts.as_string().unwrap_or_default(), None::<String>)
+        let (url, token, refresh_token) = if opts.is_string() {
+            (
+                opts.as_string().unwrap_or_default(),
+                None::<String>,
+                None::<String>,
+            )
         } else {
             #[derive(serde::Deserialize)]
             struct Opts {
                 url: String,
                 #[serde(default)]
                 token: Option<String>,
+                #[serde(default, rename = "refreshToken", alias = "refresh_token")]
+                refresh_token: Option<String>,
             }
             let o: Opts = from_js(opts.clone()).unwrap_or(Opts {
                 url: String::new(),
                 token: None,
+                refresh_token: None,
             });
-            (o.url, o.token)
+            (o.url, o.token, o.refresh_token)
         };
         OpenBase {
             inner: RustOpenBase::new(ClientOptions {
                 url,
                 token,
+                refresh_token,
                 headers: HashMap::new(),
             }),
         }
@@ -95,6 +103,20 @@ impl OpenBase {
     pub fn auth_js(&self) -> AuthJs {
         AuthJs {
             inner: self.inner.auth.clone(),
+        }
+    }
+
+    #[wasm_bindgen(getter, js_name = apiKeys)]
+    pub fn api_keys_js(&self) -> ApiKeysJs {
+        ApiKeysJs {
+            inner: self.inner.api_keys.clone(),
+        }
+    }
+
+    #[wasm_bindgen(getter, js_name = admin)]
+    pub fn admin_js(&self) -> AdminJs {
+        AdminJs {
+            inner: self.inner.admin.clone(),
         }
     }
 
@@ -175,6 +197,18 @@ impl HttpJs {
     #[wasm_bindgen(getter, js_name = authToken)]
     pub fn auth_token_js(&self) -> Option<String> {
         self.inner.auth_token()
+    }
+
+    /// Sets the persistent-session refresh token (`undefined`/`null` clears).
+    #[wasm_bindgen(js_name = setRefreshToken)]
+    pub fn set_refresh_token_js(&self, token: Option<String>) {
+        self.inner.set_refresh_token(token);
+    }
+
+    /// Current persistent-session refresh token, or `null`.
+    #[wasm_bindgen(getter, js_name = refreshToken)]
+    pub fn refresh_token_js(&self) -> Option<String> {
+        self.inner.refresh_token()
     }
 
     /// Base URL the client was configured with.
@@ -274,7 +308,28 @@ impl AuthJs {
             .unwrap_or_else(|e| Err(reject(e)))
     }
 
-    /// Clears the local token (no server call).
+    /// Lists persistent server-side sessions.
+    pub async fn sessions(&self) -> JsResult<JsValue> {
+        self.inner
+            .sessions()
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Revokes one persistent server-side session.
+    #[wasm_bindgen(js_name = revokeSession)]
+    pub async fn revoke_session_js(&self, id: &str) -> JsResult<()> {
+        self.inner.revoke_session(id).await.map_err(reject)
+    }
+
+    /// Revokes the stored server-side session and clears local tokens.
+    #[wasm_bindgen(js_name = logoutSession)]
+    pub async fn logout_session_js(&self) -> JsResult<()> {
+        self.inner.logout_session().await.map_err(reject)
+    }
+
+    /// Clears the local tokens (no server call).
     pub fn logout(&self) {
         self.inner.logout();
     }
@@ -369,10 +424,170 @@ impl AuthJs {
             .unwrap_or_else(|e| Err(reject(e)))
     }
 
+    /// Starts passkey registration. Browser callers must adapt the returned
+    /// WebAuthn options before invoking `navigator.credentials.create()`.
+    #[wasm_bindgen(js_name = passkeyRegisterStart)]
+    pub async fn passkey_register_start_js(&self) -> JsResult<JsValue> {
+        self.inner
+            .passkey_register_start()
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// `passkeyRegisterFinish({ challengeId, credential, name? })`.
+    #[wasm_bindgen(js_name = passkeyRegisterFinish)]
+    pub async fn passkey_register_finish_js(&self, opts: JsValue) -> JsResult<JsValue> {
+        #[derive(serde::Deserialize)]
+        struct Opts {
+            #[serde(rename = "challengeId", alias = "challenge_id")]
+            challenge_id: String,
+            credential: Value,
+            #[serde(default)]
+            name: Option<String>,
+        }
+        let o: Opts = from_js(opts)?;
+        self.inner
+            .passkey_register_finish(&o.challenge_id, o.credential, o.name.as_deref())
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Lists the authenticated user's passkeys.
+    pub async fn passkeys(&self) -> JsResult<JsValue> {
+        self.inner
+            .passkeys()
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Deletes one passkey by id.
+    #[wasm_bindgen(js_name = deletePasskey)]
+    pub async fn delete_passkey_js(&self, id: &str) -> JsResult<()> {
+        self.inner.delete_passkey(id).await.map_err(reject)
+    }
+
+    /// Starts passkey login; omit email for discoverable credentials.
+    #[wasm_bindgen(js_name = passkeyLoginStart)]
+    pub async fn passkey_login_start_js(&self, email: Option<String>) -> JsResult<JsValue> {
+        self.inner
+            .passkey_login_start(email.as_deref())
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// `passkeyLoginFinish({ challengeId, credential })` and stores the session.
+    #[wasm_bindgen(js_name = passkeyLoginFinish)]
+    pub async fn passkey_login_finish_js(&self, opts: JsValue) -> JsResult<JsValue> {
+        #[derive(serde::Deserialize)]
+        struct Opts {
+            #[serde(rename = "challengeId", alias = "challenge_id")]
+            challenge_id: String,
+            credential: Value,
+        }
+        let o: Opts = from_js(opts)?;
+        self.inner
+            .passkey_login_finish(&o.challenge_id, o.credential)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
     /// OAuth2 authorize URL for `provider` (e.g. `google`).
     #[wasm_bindgen(js_name = oauthUrl)]
     pub fn oauth_url_js(&self, provider: &str) -> String {
         self.inner.oauth_url(provider)
+    }
+}
+
+#[wasm_bindgen]
+pub struct ApiKeysJs {
+    inner: crate::api_keys::ApiKeysClient,
+}
+
+#[wasm_bindgen]
+impl ApiKeysJs {
+    /// Lists scoped machine credentials owned by the current user.
+    pub async fn list(&self) -> JsResult<JsValue> {
+        self.inner
+            .list()
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// `create({ name, scopes?, expiresInDays? })`; plaintext is returned once.
+    pub async fn create(&self, opts: JsValue) -> JsResult<JsValue> {
+        #[derive(serde::Deserialize)]
+        struct Opts {
+            name: String,
+            #[serde(default)]
+            scopes: Vec<String>,
+            #[serde(default, rename = "expiresInDays", alias = "expires_in_days")]
+            expires_in_days: Option<i64>,
+        }
+        let o: Opts = from_js(opts)?;
+        self.inner
+            .create(&o.name, &o.scopes, o.expires_in_days)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Revokes a key by id.
+    pub async fn revoke(&self, id: &str) -> JsResult<()> {
+        self.inner.revoke(id).await.map_err(reject)
+    }
+}
+
+#[wasm_bindgen]
+pub struct AdminJs {
+    inner: crate::admin::AdminClient,
+}
+
+#[wasm_bindgen]
+impl AdminJs {
+    /// Lists applied schema migrations.
+    pub async fn migrations(&self) -> JsResult<JsValue> {
+        self.inner
+            .migrations()
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Exports a versioned migration/seed document.
+    #[wasm_bindgen(js_name = exportMigration)]
+    pub async fn export_migration_js(&self) -> JsResult<JsValue> {
+        self.inner
+            .export_migration()
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Applies a versioned migration/seed document.
+    #[wasm_bindgen(js_name = applyMigration)]
+    pub async fn apply_migration_js(&self, migration: JsValue) -> JsResult<JsValue> {
+        let migration: Value = from_js(migration)?;
+        self.inner
+            .apply_migration(migration)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Generates TypeScript types from collection schemas.
+    #[wasm_bindgen(js_name = typescriptTypes)]
+    pub async fn typescript_types_js(&self) -> JsResult<JsValue> {
+        self.inner
+            .typescript_types()
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
     }
 }
 
@@ -428,6 +643,16 @@ impl CollectionJs {
         let data: Value = from_js(data)?;
         self.inner
             .update(id, data)
+            .await
+            .map(|r| to_js(&r))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Replaces a record's complete data document.
+    pub async fn replace(&self, id: &str, data: JsValue) -> JsResult<JsValue> {
+        let data: Value = from_js(data)?;
+        self.inner
+            .replace(id, data)
             .await
             .map(|r| to_js(&r))
             .unwrap_or_else(|e| Err(reject(e)))
@@ -625,6 +850,119 @@ impl FilesJs {
             .unwrap_or_else(|e| Err(reject(e)))
     }
 
+    /// `uploadBytesWithOptions(bucket, filename, bytes, contentType?, { path?, metadata? }?)`.
+    #[wasm_bindgen(js_name = uploadBytesWithOptions)]
+    pub async fn upload_bytes_with_options(
+        &self,
+        bucket: &str,
+        filename: &str,
+        data: js_sys::Uint8Array,
+        content_type: Option<String>,
+        opts: JsValue,
+    ) -> JsResult<JsValue> {
+        let o: UploadOptions = opt_js(opts)?.unwrap_or_default();
+        self.inner
+            .upload_with_options(bucket, filename, data.to_vec(), content_type.as_deref(), &o)
+            .await
+            .map(|f| to_js(&f))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Creates a resumable upload session.
+    #[wasm_bindgen(js_name = createUploadSession)]
+    pub async fn create_upload_session_js(
+        &self,
+        bucket: &str,
+        filename: &str,
+        total_size: i64,
+        content_type: Option<String>,
+        opts: JsValue,
+    ) -> JsResult<JsValue> {
+        let o: UploadOptions = opt_js(opts)?.unwrap_or_default();
+        self.inner
+            .create_upload_session(bucket, filename, total_size, content_type.as_deref(), &o)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Appends one resumable-upload chunk.
+    #[wasm_bindgen(js_name = appendUploadChunk)]
+    pub async fn append_upload_chunk_js(
+        &self,
+        bucket: &str,
+        id: &str,
+        data: js_sys::Uint8Array,
+        offset: i64,
+    ) -> JsResult<JsValue> {
+        self.inner
+            .append_upload_chunk(bucket, id, data.to_vec(), offset)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Uploads bytes in chunks and resolves to the completed upload session.
+    #[wasm_bindgen(js_name = resumableUploadBytes)]
+    pub async fn resumable_upload_bytes_js(
+        &self,
+        bucket: &str,
+        filename: &str,
+        data: js_sys::Uint8Array,
+        content_type: Option<String>,
+        chunk_size: Option<i64>,
+        opts: JsValue,
+    ) -> JsResult<JsValue> {
+        let o: UploadOptions = opt_js(opts)?.unwrap_or_default();
+        self.inner
+            .resumable_upload(
+                bucket,
+                filename,
+                data.to_vec(),
+                content_type.as_deref(),
+                chunk_size.unwrap_or(256 * 1024).max(16 * 1024) as usize,
+                &o,
+            )
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Gets a resumable upload session.
+    #[wasm_bindgen(js_name = getUploadSession)]
+    pub async fn get_upload_session_js(&self, bucket: &str, id: &str) -> JsResult<JsValue> {
+        self.inner
+            .get_upload_session(bucket, id)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Abandons a resumable upload.
+    #[wasm_bindgen(js_name = deleteUploadSession)]
+    pub async fn delete_upload_session_js(&self, bucket: &str, id: &str) -> JsResult<()> {
+        self.inner
+            .delete_upload_session(bucket, id)
+            .await
+            .map_err(reject)
+    }
+
+    /// Lists files in a logical folder.
+    #[wasm_bindgen(js_name = listFilesInPath)]
+    pub async fn list_files_in_path_js(
+        &self,
+        bucket: &str,
+        path: &str,
+        page: Option<i64>,
+        per_page: Option<i64>,
+    ) -> JsResult<JsValue> {
+        self.inner
+            .list_files_in_path(bucket, path, page.unwrap_or(1), per_page.unwrap_or(50))
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
     /// Direct download URL (works for public buckets; protected needs `token`).
     #[wasm_bindgen(js_name = downloadUrl)]
     pub fn download_url_js(&self, bucket: &str, file_id: &str, token: Option<String>) -> String {
@@ -751,10 +1089,49 @@ impl FunctionsJs {
             .unwrap_or_else(|e| Err(reject(e)))
     }
 
-    /// Creates/updates a function's JS source.
+    /// Creates/updates a function's JS source using default policy.
     pub async fn upsert(&self, name: &str, code: &str) -> JsResult<JsValue> {
         self.inner
             .upsert(name, code)
+            .await
+            .map(|f| to_js(&f))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// `upsertWithOptions(name, code, { invocationPolicy?, timeoutMs?, allowFetch?, allowWrite?, allowSecrets?, fetchHosts? })`.
+    #[wasm_bindgen(js_name = upsertWithOptions)]
+    pub async fn upsert_with_options_js(
+        &self,
+        name: &str,
+        code: &str,
+        opts: JsValue,
+    ) -> JsResult<JsValue> {
+        #[derive(serde::Deserialize, Default)]
+        struct Opts {
+            #[serde(default, rename = "invocationPolicy", alias = "invocation_policy")]
+            invocation_policy: Option<String>,
+            #[serde(default, rename = "timeoutMs", alias = "timeout_ms")]
+            timeout_ms: Option<i64>,
+            #[serde(default, rename = "allowFetch", alias = "allow_fetch")]
+            allow_fetch: Option<bool>,
+            #[serde(default, rename = "allowWrite", alias = "allow_write")]
+            allow_write: Option<bool>,
+            #[serde(default, rename = "allowSecrets", alias = "allow_secrets")]
+            allow_secrets: Option<bool>,
+            #[serde(default, rename = "fetchHosts", alias = "fetch_hosts")]
+            fetch_hosts: Option<String>,
+        }
+        let o: Opts = opt_js(opts)?.unwrap_or_default();
+        let options = crate::functions::FunctionOptions {
+            invocation_policy: o.invocation_policy,
+            timeout_ms: o.timeout_ms,
+            allow_fetch: o.allow_fetch,
+            allow_write: o.allow_write,
+            allow_secrets: o.allow_secrets,
+            fetch_hosts: o.fetch_hosts,
+        };
+        self.inner
+            .upsert_with_options(name, code, &options)
             .await
             .map(|f| to_js(&f))
             .unwrap_or_else(|e| Err(reject(e)))
@@ -770,6 +1147,31 @@ impl FunctionsJs {
         let input: Option<Value> = opt_js(input)?;
         let res: Value = self.inner.invoke(name, input).await.map_err(reject)?;
         to_js(&res)
+    }
+
+    /// Starts asynchronous invocation and returns its invocation id.
+    #[wasm_bindgen(js_name = invokeAsync)]
+    pub async fn invoke_async_js(&self, name: &str, input: JsValue) -> JsResult<String> {
+        let input: Option<Value> = opt_js(input)?;
+        self.inner.invoke_async(name, input).await.map_err(reject)
+    }
+
+    /// Polls one invocation log by id.
+    pub async fn invocation(&self, id: &str) -> JsResult<JsValue> {
+        self.inner
+            .invocation(id)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
+    }
+
+    /// Recent execution logs (admin).
+    pub async fn logs(&self, name: &str) -> JsResult<JsValue> {
+        self.inner
+            .logs(name)
+            .await
+            .map(|v| to_js(&v))
+            .unwrap_or_else(|e| Err(reject(e)))
     }
 }
 
@@ -833,6 +1235,12 @@ impl RealtimeJs {
             .presence_update(channel, state)
             .await
             .map_err(reject)
+    }
+
+    /// Broadcasts arbitrary JSON to members of a joined channel.
+    pub async fn broadcast(&self, channel: &str, data: JsValue) -> JsResult<()> {
+        let data: Value = from_js(data)?;
+        self.inner.broadcast(channel, data).await.map_err(reject)
     }
 
     /// Leaves a presence channel.

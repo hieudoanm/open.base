@@ -26,6 +26,7 @@ fn new_pubsub_hub_read_write_roundtrip() {
             "test-id".into(),
             SSEClient {
                 sender: tokio::sync::mpsc::unbounded_channel().0,
+                topic_id: "topic_1".into(),
             },
         );
     }
@@ -57,7 +58,7 @@ fn test_app_state(hub: Arc<RwLock<SSEHub>>) -> Arc<AppState> {
 }
 
 #[tokio::test]
-async fn broadcast_pubsub_sends_to_all_clients() {
+async fn broadcast_pubsub_sends_to_matching_topic_clients() {
     let hub = new_pubsub_hub();
     let msg = PubSubMessage {
         id: "msg_1".into(),
@@ -68,23 +69,44 @@ async fn broadcast_pubsub_sends_to_all_clients() {
 
     let (tx1, mut rx1) = tokio::sync::mpsc::unbounded_channel::<String>();
     let (tx2, mut rx2) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (tx_other, mut rx_other) = tokio::sync::mpsc::unbounded_channel::<String>();
 
     {
         let mut guard = hub.write().await;
-        guard.clients.insert("c1".into(), SSEClient { sender: tx1 });
-        guard.clients.insert("c2".into(), SSEClient { sender: tx2 });
+        guard.clients.insert(
+            "c1".into(),
+            SSEClient {
+                sender: tx1,
+                topic_id: "topic_1".into(),
+            },
+        );
+        guard.clients.insert(
+            "c2".into(),
+            SSEClient {
+                sender: tx2,
+                topic_id: "topic_1".into(),
+            },
+        );
+        guard.clients.insert(
+            "other".into(),
+            SSEClient {
+                sender: tx_other,
+                topic_id: "topic_other".into(),
+            },
+        );
     }
 
     let state = test_app_state(hub);
     broadcast_pubsub(&state, &msg).await;
 
     let json = serde_json::to_string(&msg).unwrap();
-    let expected = format!("data: {json}\n\n");
+    let expected = json;
 
     let received1 = rx1.try_recv().expect("c1 should receive");
     let received2 = rx2.try_recv().expect("c2 should receive");
     assert_eq!(received1, expected);
     assert_eq!(received2, expected);
+    assert!(rx_other.try_recv().is_err());
 }
 
 #[tokio::test]
@@ -102,12 +124,20 @@ async fn broadcast_pubsub_skips_disconnected_clients() {
 
     {
         let mut guard = hub.write().await;
-        guard
-            .clients
-            .insert("alive".into(), SSEClient { sender: tx1 });
-        guard
-            .clients
-            .insert("dead".into(), SSEClient { sender: tx2 });
+        guard.clients.insert(
+            "alive".into(),
+            SSEClient {
+                sender: tx1,
+                topic_id: "topic_2".into(),
+            },
+        );
+        guard.clients.insert(
+            "dead".into(),
+            SSEClient {
+                sender: tx2,
+                topic_id: "topic_2".into(),
+            },
+        );
     }
 
     drop(rx2);
@@ -116,10 +146,13 @@ async fn broadcast_pubsub_skips_disconnected_clients() {
     broadcast_pubsub(&state, &msg).await;
 
     let json = serde_json::to_string(&msg).unwrap();
-    let expected = format!("data: {json}\n\n");
+    let expected = json;
 
     let received = rx1.try_recv().expect("alive client should receive");
     assert_eq!(received, expected);
+    let state_hub = state.pubsub_hub.clone();
+    assert!(state_hub.read().await.clients.contains_key("alive"));
+    assert!(!state_hub.read().await.clients.contains_key("dead"));
 }
 
 #[tokio::test]
@@ -136,15 +169,20 @@ async fn broadcast_pubsub_sends_formatted_sse_data() {
 
     {
         let mut guard = hub.write().await;
-        guard.clients.insert("c1".into(), SSEClient { sender: tx });
+        guard.clients.insert(
+            "c1".into(),
+            SSEClient {
+                sender: tx,
+                topic_id: "topic_3".into(),
+            },
+        );
     }
 
     let state = test_app_state(hub);
     broadcast_pubsub(&state, &msg).await;
 
     let received = rx.try_recv().expect("should receive message");
-    assert!(received.starts_with("data: "));
-    assert!(received.ends_with("\n\n"));
+    serde_json::from_str::<serde_json::Value>(&received).expect("payload should be raw JSON");
     assert!(received.contains(&msg.id));
     assert!(received.contains(&msg.body));
 }
@@ -157,7 +195,13 @@ async fn handle_pubsub_stream_adds_client_to_hub() {
 
     {
         let mut guard = hub.write().await;
-        guard.clients.insert(id.clone(), SSEClient { sender: tx });
+        guard.clients.insert(
+            id.clone(),
+            SSEClient {
+                sender: tx,
+                topic_id: "topic".into(),
+            },
+        );
     }
 
     let guard = hub.read().await;
@@ -173,7 +217,13 @@ async fn handle_pubsub_stream_removes_client_on_cleanup() {
 
     {
         let mut guard = hub.write().await;
-        guard.clients.insert(id.clone(), SSEClient { sender: tx });
+        guard.clients.insert(
+            id.clone(),
+            SSEClient {
+                sender: tx,
+                topic_id: "topic".into(),
+            },
+        );
     }
 
     {

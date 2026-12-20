@@ -25,6 +25,8 @@
 //! # }
 //! ```
 
+pub mod admin;
+pub mod api_keys;
 pub mod auth;
 pub mod error;
 pub mod files;
@@ -37,6 +39,8 @@ pub mod realtime;
 pub mod records;
 pub mod types;
 
+pub use admin::AdminClient;
+pub use api_keys::ApiKeysClient;
 pub use auth::{AuthClient, Credentials, MfaSetup, UpdateMeOptions};
 pub use error::{OpenBaseError, Result};
 pub use files::{FileTokenOptions, FilesClient};
@@ -55,6 +59,10 @@ pub struct OpenBase {
     pub http: HttpClient,
     /// `/api/auth/*` — login stores the session token automatically.
     pub auth: AuthClient,
+    /// `/api/api-keys` — scoped machine credentials.
+    pub api_keys: ApiKeysClient,
+    /// Schema migrations, seed application and type generation.
+    pub admin: AdminClient,
     /// `/api/collections*` — admin collection management.
     pub collections: CollectionsClient,
     /// `/api/buckets/*` — buckets, upload, download, file tokens.
@@ -73,6 +81,8 @@ impl OpenBase {
         let http = HttpClient::new(options);
         OpenBase {
             auth: AuthClient::new(http.clone()),
+            api_keys: ApiKeysClient::new(http.clone()),
+            admin: AdminClient::new(http.clone()),
             collections: CollectionsClient::new(http.clone()),
             files: FilesClient::new(http.clone()),
             flags: FlagsClient::new(http.clone()),

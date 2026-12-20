@@ -117,6 +117,18 @@ async fn register_token(app: &Router) -> String {
     resp["token"].as_str().unwrap_or("").to_string()
 }
 
+async fn register_user_token(app: &Router, email: &str) -> (String, String) {
+    let body = serde_json::json!({"email": email, "password": "password123"});
+    let (status, _) = post_json(app, "/api/auth/register", body.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, login) = post_json(app, "/api/auth/login", body).await;
+    assert_eq!(status, StatusCode::OK);
+    (
+        login["token"].as_str().unwrap().to_string(),
+        login["user"]["id"].as_str().unwrap().to_string(),
+    )
+}
+
 async fn register_admin(app: &Router, state: &Arc<AppState>) -> String {
     let body = serde_json::json!({"email": "admin@test.com", "password": "admin123"});
     let (_, resp) = post_json(app, "/api/auth/register", body).await;
@@ -184,6 +196,13 @@ async fn upload_file(
 
 mod tests_1;
 mod tests_10;
+mod tests_11;
+mod tests_12;
+mod tests_13;
+mod tests_14;
+mod tests_15;
+mod tests_16;
+mod tests_17;
 mod tests_2;
 mod tests_3;
 mod tests_4;

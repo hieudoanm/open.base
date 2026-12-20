@@ -47,6 +47,7 @@ The machine-readable spec is always available from a running server:
 
 - [Conventions](api-reference/conventions.md)
 - [Auth](api-reference/auth.md)
+- [API keys](api-reference/api-keys.md)
 - [Collections](api-reference/collections.md)
 - [Records](api-reference/records.md)
 - [Buckets](api-reference/buckets.md)

@@ -31,7 +31,7 @@ fn round_trip_generate_and_validate() {
     let _lock = JWT_ENV_LOCK.lock().unwrap();
     let saved = std::env::var("JWT_SECRET");
     unsafe { std::env::set_var("JWT_SECRET", "dev-secret-change-in-production") };
-    let token = generate_token("user-1", "test@example.com").unwrap();
+    let token = generate_token("user-1", "test@example.com", "").unwrap();
     let claims = validate_token(&token).unwrap();
     match saved {
         Ok(v) => unsafe { std::env::set_var("JWT_SECRET", v) },
@@ -55,7 +55,7 @@ fn token_with_wrong_secret_returns_error() {
     let _lock = JWT_ENV_LOCK.lock().unwrap();
     let saved = std::env::var("JWT_SECRET");
     unsafe { std::env::set_var("JWT_SECRET", "secret-a") };
-    let token = generate_token("user-1", "test@example.com").unwrap();
+    let token = generate_token("user-1", "test@example.com", "").unwrap();
     unsafe { std::env::set_var("JWT_SECRET", "secret-b") };
     let result = validate_token(&token);
     match saved {
@@ -70,7 +70,7 @@ fn generate_token_with_empty_fields() {
     let _lock = JWT_ENV_LOCK.lock().unwrap();
     let saved = std::env::var("JWT_SECRET");
     unsafe { std::env::set_var("JWT_SECRET", "dev-secret-change-in-production") };
-    let token = generate_token("", "").unwrap();
+    let token = generate_token("", "", "").unwrap();
     let claims = validate_token(&token).unwrap();
     match saved {
         Ok(v) => unsafe { std::env::set_var("JWT_SECRET", v) },

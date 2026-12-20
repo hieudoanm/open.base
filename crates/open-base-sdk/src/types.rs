@@ -26,6 +26,28 @@ pub struct User {
 pub struct LoginResponse {
     pub user: User,
     pub token: String,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+}
+
+/// A persistent server-side auth session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthSession {
+    pub id: String,
+    pub user_id: String,
+    #[serde(default)]
+    pub user_agent: String,
+    #[serde(default)]
+    pub ip: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub last_used_at: String,
+    pub expires_at: String,
+    #[serde(default)]
+    pub revoked_at: String,
 }
 
 /// `POST /api/auth/login` returns either a full session or an MFA challenge.
@@ -164,6 +186,41 @@ pub struct FileRecord {
     pub mime_type: String,
     #[serde(default)]
     pub size: i64,
+    /// Logical folder prefix such as `/avatars/`.
+    #[serde(default = "default_file_path")]
+    pub path: String,
+    /// Caller-supplied JSON metadata.
+    #[serde(default)]
+    pub metadata: Value,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+fn default_file_path() -> String {
+    "/".into()
+}
+
+/// A resumable upload session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadSession {
+    pub id: String,
+    pub user_id: String,
+    pub bucket: String,
+    pub filename: String,
+    #[serde(default, rename = "mime_type")]
+    pub mime_type: String,
+    #[serde(default)]
+    pub total_size: i64,
+    #[serde(default)]
+    pub offset: i64,
+    #[serde(default = "default_file_path")]
+    pub path: String,
+    #[serde(default)]
+    pub metadata: Value,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub file_id: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -209,6 +266,95 @@ pub struct FileToken {
     pub token: String,
     #[serde(default, rename = "expires_in")]
     pub expires_in: i64,
+}
+
+// ---- Passkeys, machine credentials and schema tooling ----
+
+/// Server challenge returned by passkey registration/login start endpoints.
+/// `public_key` is the WebAuthn options object expected by the browser after
+/// base64url fields are converted to `ArrayBuffer`s.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasskeyChallenge {
+    pub challenge_id: String,
+    #[serde(default)]
+    pub public_key: Value,
+}
+
+/// A registered passkey (private credential material is never serialized).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasskeyRecord {
+    pub id: String,
+    pub user_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub credential_id: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub last_used_at: String,
+}
+
+/// Scoped machine credential metadata; plaintext is only in [`CreatedApiKey`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiKey {
+    pub id: String,
+    pub user_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub prefix: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default)]
+    pub expires_at: String,
+    #[serde(default)]
+    pub revoked_at: String,
+    #[serde(default)]
+    pub last_used_at: String,
+    pub created_at: String,
+}
+
+/// Creation response containing the plaintext key exactly once.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatedApiKey {
+    #[serde(flatten)]
+    pub key: ApiKey,
+    pub plaintext: String,
+}
+
+/// Applied schema-migration metadata.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MigrationRecord {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub version: i64,
+    #[serde(default)]
+    pub hash: String,
+    pub applied_at: String,
+}
+
+/// Result of applying a versioned migration/seed file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MigrationSummary {
+    #[serde(default)]
+    pub collections_created: i64,
+    #[serde(default)]
+    pub collections_updated: i64,
+    #[serde(default)]
+    pub seed_records: i64,
+    #[serde(default)]
+    pub migration_id: String,
+    #[serde(default)]
+    pub already_applied: bool,
+}
+
+/// Generated TypeScript source for the current collection schemas.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TypeScriptTypes {
+    pub typescript: String,
 }
 
 // ---- Feature flags ----
@@ -296,8 +442,48 @@ pub struct FlagEvaluation {
 pub struct EdgeFunction {
     pub name: String,
     pub code: String,
+    /// `public`, `authenticated` or `admin`.
+    #[serde(default = "default_invocation_policy")]
+    pub invocation_policy: String,
+    #[serde(default = "default_timeout_ms")]
+    pub timeout_ms: i64,
+    #[serde(default)]
+    pub allow_fetch: bool,
+    #[serde(default)]
+    pub allow_write: bool,
+    #[serde(default)]
+    pub allow_secrets: bool,
+    #[serde(default)]
+    pub fetch_hosts: String,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
+}
+
+fn default_invocation_policy() -> String {
+    "authenticated".into()
+}
+
+fn default_timeout_ms() -> i64 {
+    5_000
+}
+
+/// Stored execution/invocation log for an edge function.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FunctionLog {
+    pub id: String,
+    pub function_name: String,
+    pub status: String,
+    #[serde(default)]
+    pub input: String,
+    #[serde(default)]
+    pub result: String,
+    #[serde(default)]
+    pub error: String,
+    #[serde(default)]
+    pub duration_ms: i64,
+    #[serde(default)]
+    pub user_id: String,
+    pub created_at: String,
 }
 
 // ---- Realtime (WebSocket `/ws`) ----

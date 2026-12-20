@@ -158,11 +158,11 @@ async fn test_webhook_signature() {
         "secret": "mysecret"
     });
     let (status, _) = request(&app, "POST", "/api/webhooks", Some(&token), Some(wh_body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let body = serde_json::json!({"name": "sig_test"});
     let (status, _) = request(&app, "POST", "/api/collections", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let body = serde_json::json!({"data": {"x": 1}});
     let (status, _) = request(
@@ -173,7 +173,7 @@ async fn test_webhook_signature() {
         Some(body),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert!(

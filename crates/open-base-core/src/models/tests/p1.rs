@@ -95,6 +95,8 @@ fn login_response_serialization() {
     let resp = LoginResponse {
         token: "tok_1".into(),
         user,
+        refresh_token: None,
+        session_id: None,
     };
     let v = serde_json::to_value(&resp).unwrap();
     assert_eq!(v["token"], "tok_1");
@@ -123,6 +125,8 @@ fn file_record_round_trip() {
         filename: "t.txt".into(),
         mime_type: "text/plain".into(),
         size: 100,
+        path: "/".into(),
+        metadata: serde_json::json!({}),
         created_at: "2024-01-01T00:00:00Z".into(),
         updated_at: "2024-01-01T00:00:00Z".into(),
     };

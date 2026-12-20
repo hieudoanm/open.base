@@ -160,21 +160,8 @@ impl Svr {
         let token = login["token"].as_str().unwrap().to_string();
         let user_id = login["user"]["id"].as_str().unwrap().to_string();
 
-        // Grant the user global admin so they can create collections etc.
-        let r = self
-            .post_auth(
-                "/api/permissions",
-                &token,
-                json!({"user_id": user_id, "collection": "*", "role": "admin"}),
-            )
-            .await;
-        assert_eq!(
-            r.status(),
-            StatusCode::CREATED,
-            "grant permission failed: {:?}",
-            r.text().await
-        );
-
+        // Registration bootstraps the first account as global admin.
+        let _ = user_id;
         token
     }
 }

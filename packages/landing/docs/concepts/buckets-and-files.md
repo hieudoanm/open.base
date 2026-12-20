@@ -1,78 +1,42 @@
 # Buckets & files
 
-Buckets are named file containers — the equivalent of PocketBase buckets and
-Supabase Storage buckets.
+Buckets are named object containers comparable to PocketBase/Supabase Storage,
+implemented with local filesystem bytes plus SQLite metadata.
 
-## Buckets
+## Bucket and file metadata
 
-```json
-{
-  "name": "avatars",
-  "is_public": true,
-  "created_at": "...",
-  "updated_at": "..."
-}
-```
+Buckets have `name`, `is_public` and timestamps. File records include immutable
+`id`, original `filename`, `mime_type`, byte `size`, logical `path` (for example
+`/images/`), arbitrary JSON `metadata` and timestamps. Object identity stays the
+file id; paths are organizational metadata rather than mutable object keys.
 
-- `is_public` is stored on the bucket and surfaced in the API. Note that
-  `download_file` currently requires a valid JWT for **all** buckets — treat
-  `is_public` as metadata until public-download enforcement is added.
-- Deleting a bucket deletes its file metadata (verify filesystem cleanup in your
-  deployment if you rely on it).
+## Uploads
 
-## Uploading
+Direct multipart uploads are suitable for files up to the 10 MiB request cap.
+Optional multipart `path` and `metadata` fields are stored with the file.
 
-`POST /api/buckets/{name}/files` accepts `multipart/form-data` with a single
-file field (any field name; the handler reads the first field):
+Resumable upload sessions support chunked/retryable uploads:
 
-```sh
-curl -X POST http://localhost:8080/api/buckets/avatars/files \
-  -H "Authorization: Bearer $TOKEN" \
-  -F 'file=@avatar.png'
-```
+1. create a session with filename, MIME type, total size, path and metadata;
+2. append chunks at the server-reported `upload-offset`;
+3. retry safely after failures — a `409` means refresh the offset and resume;
+4. the final chunk atomically creates the file record and completes the session.
 
-Response `201`:
+This follows the useful part of the TUS model without requiring a separate
+upload service.
 
-```json
-{
-  "id": "...",
-  "bucket": "avatars",
-  "filename": "avatar.png",
-  "mime_type": "image/png",
-  "size": 1024,
-  "created_at": "...",
-  "updated_at": "..."
-}
-```
+## Downloads
 
-Request bodies are capped at 10 MiB by the global body limit.
+Downloads support `HEAD` metadata and HTTP `Range` requests with correct
+`206`/`Content-Range` behavior. Media clients can stream and resume; cache
+validators can inspect size/type without downloading bytes.
 
-## Listing & pagination
+Public buckets allow unauthenticated downloads. Protected buckets use normal
+bearer auth or short-lived file tokens, optionally bound to a record's
+`view_rule`.
 
-`GET /api/buckets/{name}/files?page=1&per_page=20` returns:
+## Image resizing
 
-```json
-{
-  "files": [...],
-  "total": 1, "page": 1, "per_page": 20, "total_pages": 1
-}
-```
-
-## Download & delete
-
-```http
-GET    /api/buckets/{name}/files/{id}   → file bytes (Content-Type from mime_guess)
-DELETE /api/buckets/{name}/files/{id}   → 204
-```
-
-## Thumbnails
-
-For image files, a JPEG thumbnail can be generated on demand:
-
-```http
-GET /api/buckets/{name}/files/{id}/thumb
-```
-
-`image::generate_thumbnail` decodes the stored file, scales it to fit a bounded
-box, and returns JPEG bytes — handy for avatar grids without a separate image
-pipeline.
+`/thumb` generates JPEG renditions for JPEG/PNG/WebP/GIF inputs. `width` and
+`height` query parameters control the bounding box, so clients can request
+avatars and previews without a separate image service.

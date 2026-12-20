@@ -10,7 +10,9 @@ use serde_json::Value;
 use tokio::sync::{RwLock, mpsc};
 use uuid::Uuid;
 
+use crate::auth;
 use crate::handlers::AppState;
+use crate::rbac;
 use open_base_core::db;
 
 /// All-collections wildcard subscription topic.
@@ -19,9 +21,42 @@ pub const SUB_ALL: &str = "*";
 /// collection name → optional filter expression (`None` = receive all).
 pub type Subs = Mutex<HashMap<String, Option<String>>>;
 
+#[derive(Clone)]
+pub struct WSAuth {
+    pub user_id: String,
+    pub email: String,
+    pub ctx: serde_json::Value,
+    /// Empty for legacy stateless tokens; otherwise the persistent session id.
+    pub session_id: String,
+}
+
 pub struct WSConsumer {
     pub sender: mpsc::UnboundedSender<Message>,
     pub subs: Subs,
+    pub auth: Mutex<Option<WSAuth>>,
+}
+
+impl WSConsumer {
+    pub fn new(sender: mpsc::UnboundedSender<Message>, auth: Option<WSAuth>) -> Self {
+        Self {
+            sender,
+            subs: Mutex::new(HashMap::new()),
+            auth: Mutex::new(auth),
+        }
+    }
+}
+
+pub(crate) fn auth_from_token(conn: &rusqlite::Connection, token: &str) -> Option<WSAuth> {
+    let claims = auth::validate_token(token).ok()?;
+    if !claims.session_id.is_empty() && !db::auth_session_active(conn, &claims.session_id).ok()? {
+        return None;
+    }
+    Some(WSAuth {
+        ctx: rbac::auth_ctx(conn, &claims.user_id, &claims.email),
+        user_id: claims.user_id,
+        email: claims.email,
+        session_id: claims.session_id,
+    })
 }
 
 pub struct WSHub {
@@ -54,20 +89,25 @@ pub async fn handle_ws_upgrade(
         .unwrap_or("")
         .to_string();
 
-    ws.on_upgrade(move |socket| handle_socket(socket, state, user_agent))
+    // Browsers cannot set Authorization headers on websocket upgrades, and
+    // bearer tokens must not be placed in logged URLs. Clients authenticate by
+    // sending an ordered `{"action":"auth"}` frame immediately after connect.
+    ws.on_upgrade(move |socket| handle_socket(socket, state, user_agent, None))
 }
 
-async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, user_agent: String) {
+async fn handle_socket(
+    mut socket: WebSocket,
+    state: Arc<AppState>,
+    user_agent: String,
+    initial_auth: Option<WSAuth>,
+) {
     let id = Uuid::new_v4().to_string().replace('-', "");
     let path = "/ws".to_string();
     let remote_addr = String::new();
 
     let (msg_sender, mut msg_receiver) = mpsc::unbounded_channel::<Message>();
 
-    let consumer = WSConsumer {
-        sender: msg_sender,
-        subs: Mutex::new(HashMap::new()),
-    };
+    let consumer = WSConsumer::new(msg_sender, initial_auth);
 
     state
         .ws_hub
@@ -87,13 +127,13 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, user_agent: 
                     Some(Ok(Message::Text(text))) => {
                         if let Ok(conn) = state.db.get().await {
                             db::insert_ws_message(&conn, &id, "received", &text).ok();
+                            let hub = state.ws_hub.clone();
+                            let id2 = id.clone();
+                            let text2 = text.to_string();
+                            tokio::task::spawn_blocking(move || {
+                                frames::handle_client_frame(&id2, &text2, &hub, &conn);
+                            });
                         }
-                        let hub = state.ws_hub.clone();
-                        let id2 = id.clone();
-                        let text2 = text.to_string();
-                        tokio::task::spawn_blocking(move || {
-                            frames::handle_client_frame(&id2, &text2, &hub);
-                        });
                     }
                     Some(Ok(Message::Close(_))) | None => break,
                     _ => {}

@@ -4,7 +4,7 @@ pub async fn list_webhooks(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
 ) -> std::result::Result<Json<Vec<Webhook>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -18,8 +18,8 @@ pub async fn create_webhook(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<CreateWebhookRequest>,
-) -> std::result::Result<Json<Webhook>, AppError> {
-    extract_claims(&headers)?;
+) -> std::result::Result<(StatusCode, Json<Webhook>), AppError> {
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     if req.name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
     }
@@ -41,7 +41,7 @@ pub async fn create_webhook(
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?;
     let h = db::insert_webhook(&conn, &id, &req.name, &req.url, &req.events, &req.secret)?;
-    Ok(Json(h))
+    Ok((StatusCode::CREATED, Json(h)))
 }
 
 pub async fn get_webhook(
@@ -49,7 +49,7 @@ pub async fn get_webhook(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<Webhook>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -65,7 +65,7 @@ pub async fn update_webhook(
     Path(id): Path<String>,
     Json(req): Json<UpdateWebhookRequest>,
 ) -> std::result::Result<Json<Webhook>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -93,7 +93,7 @@ pub async fn delete_webhook(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<StatusCode, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -112,7 +112,7 @@ pub async fn list_webhook_logs(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<Vec<WebhookLog>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()

@@ -1,5 +1,32 @@
 use super::*;
 
+use crate::handlers::AppState;
+
+fn test_state(hub: std::sync::Arc<RwLock<SSEHub>>) -> std::sync::Arc<AppState> {
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "open-base-test-notifications-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let pool = deadpool::managed::Pool::builder(open_base_core::db::ConnectionManager {
+        path: tmp_dir.join("test.db"),
+    })
+    .build()
+    .unwrap();
+    std::sync::Arc::new(AppState {
+        db: pool,
+        storage_dir: tmp_dir,
+        http_client: reqwest::Client::new(),
+        secrets_key: vec![1, 2, 3, 4],
+        ws_hub: crate::websocket::new_ws_hub(),
+        cache: std::sync::Arc::new(open_base_kv::cache::CacheStore::new()),
+        sse_hub: hub,
+        log_hub: crate::log::new_log_hub(),
+        pubsub_hub: crate::pubsub::new_pubsub_hub(),
+        rate_limiter: std::sync::Arc::new(crate::rate_limit::RateLimiter::new(200.0, 100.0)),
+    })
+}
+
 #[test]
 fn new_sse_hub_creates_empty_hub() {
     let hub = new_sse_hub();
@@ -8,7 +35,7 @@ fn new_sse_hub_creates_empty_hub() {
 }
 
 #[tokio::test]
-async fn broadcast_notification_sends_to_clients() {
+async fn broadcast_notification_sends_raw_json_to_clients() {
     let hub = new_sse_hub();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
 
@@ -25,20 +52,14 @@ async fn broadcast_notification_sends_to_clients() {
         is_read: false,
         created_at: "2025-01-01T00:00:00Z".into(),
     };
+    let expected = serde_json::to_string(&notification).unwrap();
+    let state = test_state(hub);
 
-    let json = serde_json::to_string(&notification).unwrap();
-    let msg = format!("data: {json}\n\n");
-
-    let hub = hub.read().await;
-    for client in hub.clients.values() {
-        let _ = client.sender.send(msg.clone());
-    }
-    drop(hub);
+    broadcast_notification(&state, &notification).await;
 
     let received = rx.recv().await.unwrap();
-    assert!(received.starts_with("data: "));
-    assert!(received.contains("\"id\":\"n1\""));
-    assert!(received.contains("\"title\":\"Test\""));
+    assert_eq!(received, expected);
+    serde_json::from_str::<serde_json::Value>(&received).expect("payload should be JSON");
 }
 
 #[tokio::test]
@@ -65,15 +86,9 @@ async fn broadcast_notification_with_multiple_clients() {
         is_read: false,
         created_at: "2025-06-01T00:00:00Z".into(),
     };
+    let state = test_state(hub);
 
-    let json = serde_json::to_string(&notification).unwrap();
-    let msg = format!("data: {json}\n\n");
-
-    let hub = hub.read().await;
-    for client in hub.clients.values() {
-        let _ = client.sender.send(msg.clone());
-    }
-    drop(hub);
+    broadcast_notification(&state, &notification).await;
 
     let received1 = rx1.recv().await.unwrap();
     let received2 = rx2.recv().await.unwrap();
@@ -84,7 +99,6 @@ async fn broadcast_notification_with_multiple_clients() {
 #[tokio::test]
 async fn broadcast_notification_empty_hub_does_not_panic() {
     let hub = new_sse_hub();
-
     let notification = Notification {
         id: "n3".into(),
         title: "Ghost".into(),
@@ -93,14 +107,41 @@ async fn broadcast_notification_empty_hub_does_not_panic() {
         is_read: false,
         created_at: "2025-03-15T00:00:00Z".into(),
     };
+    let state = test_state(hub);
 
-    let json = serde_json::to_string(&notification).unwrap();
-    let msg = format!("data: {json}\n\n");
+    broadcast_notification(&state, &notification).await;
+}
 
-    let hub = hub.read().await;
-    for client in hub.clients.values() {
-        let _ = client.sender.send(msg.clone());
+#[tokio::test]
+async fn broadcast_notification_removes_disconnected_clients() {
+    let hub = new_sse_hub();
+    let (tx_alive, mut rx_alive) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (tx_dead, rx_dead) = tokio::sync::mpsc::unbounded_channel::<String>();
+    {
+        let mut guard = hub.write().await;
+        guard
+            .clients
+            .insert("alive".into(), SSEClient { sender: tx_alive });
+        guard
+            .clients
+            .insert("dead".into(), SSEClient { sender: tx_dead });
     }
+    drop(rx_dead);
+    let notification = Notification {
+        id: "n4".into(),
+        title: "Cleanup".into(),
+        body: "".into(),
+        ntype: "info".into(),
+        is_read: false,
+        created_at: "2025-03-15T00:00:00Z".into(),
+    };
+    let state = test_state(hub.clone());
+
+    broadcast_notification(&state, &notification).await;
+
+    assert!(rx_alive.try_recv().is_ok());
+    assert!(hub.read().await.clients.contains_key("alive"));
+    assert!(!hub.read().await.clients.contains_key("dead"));
 }
 
 #[tokio::test]

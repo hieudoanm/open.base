@@ -5,6 +5,9 @@ use super::*;
 #[derive(serde::Deserialize)]
 pub struct FileAccessQuery {
     pub token: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub path: Option<String>,
 }
 
 /// True when the request may access the file: public bucket, valid file

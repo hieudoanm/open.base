@@ -13,7 +13,7 @@ pub async fn list_secrets(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
 ) -> std::result::Result<Json<Vec<SecretListItem>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -38,7 +38,7 @@ pub async fn create_secret(
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<CreateSecretRequest>,
 ) -> std::result::Result<(StatusCode, Json<Secret>), AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     if req.name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
     }
@@ -69,7 +69,7 @@ pub async fn get_secret(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<Secret>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -88,7 +88,7 @@ pub async fn update_secret(
     Path(id): Path<String>,
     Json(req): Json<UpdateSecretRequest>,
 ) -> std::result::Result<Json<Secret>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -119,7 +119,7 @@ pub async fn delete_secret(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<StatusCode, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()

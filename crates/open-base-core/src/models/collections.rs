@@ -10,7 +10,7 @@ pub struct CollectionRules {
     pub delete_rule: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Collection {
     pub name: String,
     pub schema: String,
@@ -76,7 +76,7 @@ pub(super) fn default_data() -> Value {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateRecordRequest {
-    #[serde(default)]
+    #[serde(default = "default_data")]
     pub data: Value,
 }
 
@@ -84,6 +84,8 @@ pub struct UpdateRecordRequest {
 pub struct PaginationParams {
     pub page: Option<i64>,
     pub per_page: Option<i64>,
+    /// Optional logical folder filter used by file listing.
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

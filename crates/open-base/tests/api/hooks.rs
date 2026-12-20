@@ -66,7 +66,7 @@ async fn test_record_before_create_hook() {
             json!({"data": {"a": 1}}),
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     let rec = r.json::<Value>().await.unwrap();
     assert_eq!(rec["data"]["injected"], "yes");
     assert_eq!(rec["data"]["status"], "hooked");

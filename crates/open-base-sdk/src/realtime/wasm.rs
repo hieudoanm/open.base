@@ -22,12 +22,12 @@ struct Inner {
     ws: Option<WebSocket>,
     /// Keeps event-handler closures alive for the socket's lifetime.
     closures: Vec<Box<dyn Any>>,
-    url: Option<String>,
     /// Frames queued while the socket is CONNECTING.
     pending: Vec<String>,
 }
 
 struct Shared {
+    http: HttpClient,
     inner: Mutex<Inner>,
     subs: Mutex<HashMap<String, Handler>>,
     presences: Mutex<HashMap<String, Handler>>,
@@ -43,7 +43,6 @@ struct Shared {
 /// WebSocket realtime client. Cheap to clone; shares one connection.
 #[derive(Clone)]
 pub struct RealtimeClient {
-    http: HttpClient,
     shared: Arc<Shared>,
 }
 
@@ -55,12 +54,11 @@ impl RealtimeClient {
     #[allow(clippy::arc_with_non_send_sync)]
     pub(crate) fn new(http: HttpClient) -> Self {
         RealtimeClient {
-            http,
             shared: Arc::new(Shared {
+                http,
                 inner: Mutex::new(Inner {
                     ws: None,
                     closures: Vec::new(),
-                    url: None,
                     pending: Vec::new(),
                 }),
                 subs: Mutex::new(HashMap::new()),
@@ -85,7 +83,7 @@ impl RealtimeClient {
     /// `open`, so callers don't need to await connectivity.
     pub async fn connect(&self) -> Result<()> {
         self.shared.closed.store(false, Ordering::SeqCst);
-        let url = self.http.ws_url();
+        let url = self.shared.http.ws_url();
         ensure_socket(&self.shared, url);
         Ok(())
     }
@@ -157,6 +155,17 @@ impl RealtimeClient {
         Ok(())
     }
 
+    /// Broadcasts arbitrary JSON to members of a presence channel. Channels
+    /// prefixed with `private:` require an authenticated socket server-side.
+    pub async fn broadcast(&self, channel: &str, data: Value) -> Result<()> {
+        self.connect().await?;
+        send_or_queue(
+            &self.shared,
+            json!({ "action": "broadcast", "channel": channel, "data": data }).to_string(),
+        );
+        Ok(())
+    }
+
     /// Raw frame listener for frames not covered by subscribe/presence.
     /// Returns a handle usable with [`off_message`](Self::off_message).
     pub fn on_message(&self, handler: impl Fn(RealtimeEvent) + 'static) -> u64 {
@@ -195,7 +204,6 @@ fn ensure_socket(shared: &Arc<Shared>, url: String) {
             }
         }
         inner.closures.clear();
-        inner.url = Some(url.clone());
     }
 
     let ws = match WebSocket::new(&url) {
@@ -249,6 +257,12 @@ fn on_open(shared: &Arc<Shared>) {
     if let Ok(mut step) = shared.backoff_step.lock() {
         *step = 0;
     }
+    if let Some(token) = shared.http.auth_token() {
+        send_text(
+            shared,
+            &json!({ "action": "auth", "token": token }).to_string(),
+        );
+    }
     let pending: Vec<String> = {
         let mut inner = lock(&shared.inner);
         std::mem::take(&mut inner.pending)
@@ -293,10 +307,7 @@ fn schedule_reconnect(weak: Weak<Shared>, step: u32) {
         if shared.closed.load(Ordering::SeqCst) {
             return;
         }
-        let url = lock(&shared.inner).url.clone();
-        if let Some(url) = url {
-            ensure_socket(&shared, url);
-        }
+        ensure_socket(&shared, shared.http.ws_url());
     }) as Box<dyn FnMut()>);
     window
         .set_timeout_with_callback_and_timeout_and_arguments_0(

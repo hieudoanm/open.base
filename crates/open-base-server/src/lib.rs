@@ -8,6 +8,7 @@
 //! `rate_limit`, `image`, `import_export`, `openapi`, `content_type`, and
 //! `app` (router assembly, embedded admin dashboard, server bootstrap).
 
+pub mod api_keys;
 pub mod app;
 pub mod auth;
 pub mod backups;
@@ -20,12 +21,15 @@ pub mod import_export;
 pub mod js;
 pub mod log;
 pub mod mailer;
+pub mod migrations;
 pub mod notification;
 pub mod openapi;
+pub mod passkeys;
 pub mod pubsub;
 pub mod rate_limit;
 pub mod rbac;
 pub mod secrets;
+pub mod typegen;
 pub mod webhook;
 pub mod websocket;
 

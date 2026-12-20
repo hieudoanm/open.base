@@ -21,7 +21,7 @@ async fn test_batch_endpoint() {
     assert_eq!(r.status(), StatusCode::OK);
     let res = r.json::<Value>().await.unwrap();
     assert_eq!(res.as_array().unwrap().len(), 4);
-    assert_eq!(res[0]["status"], 200);
+    assert_eq!(res[0]["status"], 201);
     assert_eq!(res[3]["status"], 200);
     assert_eq!(res[3]["body"]["total"], 2);
 
@@ -72,7 +72,7 @@ async fn test_batch_query_param() {
     assert_eq!(r.status(), StatusCode::OK);
     let res = r.json::<Value>().await.unwrap();
     assert_eq!(res.as_array().unwrap().len(), 2);
-    assert_eq!(res[0]["status"], 200);
+    assert_eq!(res[0]["status"], 201);
     assert_eq!(res[1]["status"], 200);
     assert_eq!(res[1]["body"]["name"], "qp");
 

@@ -47,10 +47,14 @@ pub mod batch;
 pub use batch::*;
 pub mod expand;
 pub use expand::*;
+pub mod field_access;
+pub use field_access::*;
 pub mod files_access;
 pub use files_access::*;
 pub mod files_upload;
 pub use files_upload::*;
+pub mod upload_sessions;
+pub use upload_sessions::*;
 pub mod files;
 pub mod functions;
 pub use files::*;
@@ -222,11 +226,8 @@ pub async fn post_login(
             "user": auth::user_response(&user),
         })));
     }
-    let token = auth::issue_token(&user.id, &user.email)?;
-    Ok(Json(serde_json::json!({
-        "user": auth::user_response(&user),
-        "token": token,
-    })))
+    let login = auth::session_login_response(&conn, &user)?;
+    Ok(Json(serde_json::to_value(login).unwrap_or(Value::Null)))
 }
 
 /// POST /api/auth/anonymous — passwordless sign-in (Supabase anonymous
@@ -244,35 +245,123 @@ pub async fn post_anonymous(
     let id = Uuid::new_v4().to_string().replace('-', "");
     let email = format!("anon-{}@anonymous.local", Uuid::new_v4().simple());
     db::insert_user_no_password(&conn, &id, &email)?;
+    db::bootstrap_first_user_admin(&conn, &id)?;
     db::update_user_data(&conn, &id, &serde_json::json!({ "is_anonymous": true }))?;
     let user = db::get_user(&conn, &id)?
         .ok_or_else(|| AppError::Internal("anonymous user not found".into()))?;
-    let token = auth::issue_token(&user.id, &user.email)?;
-    Ok(Json(LoginResponse {
-        user: auth::user_response(&user),
-        token,
-    }))
+    Ok(Json(auth::session_login_response(&conn, &user)?))
 }
 
-/// POST /api/auth/refresh — sliding-session renewal: a valid Bearer token
-/// is exchanged for a fresh 72h JWT (PocketBase `auth-refresh` parity).
+/// POST /api/auth/refresh — refresh-token rotation. Preferred request body:
+/// `{"refresh_token":"..."}`. The old refresh token is atomically consumed and
+/// a new one is returned with a fresh access JWT. For backward compatibility
+/// an empty body still performs the legacy sliding renewal from the Bearer
+/// access token and creates a new persistent session.
 pub async fn refresh_token(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
+    body: axum::body::Bytes,
 ) -> std::result::Result<Json<LoginResponse>, AppError> {
+    let conn = state
+        .db
+        .get()
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    let req = if body.is_empty() {
+        RefreshTokenRequest::default()
+    } else {
+        serde_json::from_slice::<RefreshTokenRequest>(&body)
+            .map_err(|_| AppError::BadRequest("invalid refresh request".into()))?
+    };
+
+    if !req.refresh_token.is_empty() {
+        let Some((session, rotated)) = db::rotate_refresh_token(&conn, &req.refresh_token)? else {
+            return Err(AppError::Unauthorized(
+                "invalid or expired refresh token".into(),
+            ));
+        };
+        let user = db::get_user(&conn, &session.user_id)?
+            .ok_or_else(|| AppError::NotFound("user not found".into()))?;
+        return Ok(Json(LoginResponse {
+            token: auth::issue_token_for_session(&user.id, &user.email, &session.id)?,
+            user: auth::user_response(&user),
+            refresh_token: Some(rotated),
+            session_id: Some(session.id),
+        }));
+    }
+
+    // Legacy compatibility path for clients that only carry the access JWT.
+    let claims = extract_claims(&headers)?;
+    let user = db::get_user(&conn, &claims.user_id)?
+        .ok_or_else(|| AppError::NotFound("user not found".into()))?;
+    Ok(Json(auth::session_login_response(&conn, &user)?))
+}
+
+/// GET /api/auth/sessions — list persistent sessions for the current user.
+pub async fn list_auth_sessions(
+    headers: HeaderMap,
+    State(state): State<std::sync::Arc<AppState>>,
+) -> std::result::Result<Json<Vec<AuthSession>>, AppError> {
     let claims = extract_claims(&headers)?;
     let conn = state
         .db
         .get()
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?;
-    let user = db::get_user(&conn, &claims.user_id)?
-        .ok_or_else(|| AppError::NotFound("user not found".into()))?;
-    let token = auth::issue_token(&user.id, &user.email)?;
-    Ok(Json(LoginResponse {
-        user: auth::user_response(&user),
-        token,
-    }))
+    Ok(Json(db::list_auth_sessions(&conn, &claims.user_id)?))
+}
+
+/// DELETE /api/auth/sessions/{id} — revoke one session. Users may revoke
+/// their own sessions; global admins may revoke any session.
+pub async fn revoke_auth_session(
+    headers: HeaderMap,
+    State(state): State<std::sync::Arc<AppState>>,
+    Path(id): Path<String>,
+) -> std::result::Result<StatusCode, AppError> {
+    let claims = extract_claims(&headers)?;
+    let conn = state
+        .db
+        .get()
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    let session = db::get_auth_session(&conn, &id)?
+        .ok_or_else(|| AppError::NotFound("session not found".into()))?;
+    let admin = rbac::is_admin(&conn, &claims.user_id, "*")?;
+    if session.user_id != claims.user_id && !admin {
+        return Err(AppError::Forbidden(
+            "cannot revoke another user's session".into(),
+        ));
+    }
+    let scope = if session.user_id == claims.user_id {
+        claims.user_id.as_str()
+    } else {
+        ""
+    };
+    db::revoke_auth_session(&conn, &id, scope)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// POST /api/auth/logout — revoke the persistent session referenced by a
+/// `refresh_token` body. Always succeeds for unknown/already-revoked tokens
+/// so logout is idempotent and does not leak token validity.
+pub async fn post_logout(
+    State(state): State<std::sync::Arc<AppState>>,
+    body: axum::body::Bytes,
+) -> std::result::Result<StatusCode, AppError> {
+    if body.is_empty() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let req = serde_json::from_slice::<RefreshTokenRequest>(&body)
+        .map_err(|_| AppError::BadRequest("invalid logout request".into()))?;
+    if !req.refresh_token.is_empty() {
+        let conn = state
+            .db
+            .get()
+            .await
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        db::revoke_refresh_token(&conn, &req.refresh_token)?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

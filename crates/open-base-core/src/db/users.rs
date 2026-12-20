@@ -201,6 +201,26 @@ pub fn clear_user_otp(conn: &Connection, id: &str) -> Result<()> {
 
 /// Inserts a user without a usable password (OAuth/OTP-only accounts).
 /// `password` is stored empty; password login simply cannot succeed.
+
+/// Grants global admin to the very first account in a fresh deployment.
+///
+/// The mutation is one atomic `INSERT ... SELECT`: concurrent first-user
+/// creation cannot bootstrap two admins, and legacy databases that already
+/// contain multiple users do not gain a new admin implicitly. Operators of
+/// legacy installs can grant recovery permissions directly in SQLite.
+pub fn bootstrap_first_user_admin(conn: &Connection, user_id: &str) -> Result<bool> {
+    let changed = conn
+        .execute(
+            "INSERT INTO _permissions (id, user_id, collection, role)
+             SELECT ?1, ?2, '*', 'admin'
+             WHERE (SELECT COUNT(*) FROM _users) = 1
+               AND NOT EXISTS (SELECT 1 FROM _permissions)",
+            params![uuid::Uuid::new_v4().to_string(), user_id],
+        )
+        .map_err(|e| AppError::Internal(format!("bootstrap first admin: {e}")))?;
+    Ok(changed == 1)
+}
+
 pub fn insert_user_no_password(conn: &Connection, id: &str, email: &str) -> Result<()> {
     let now = Utc::now().to_rfc3339();
     conn.execute(

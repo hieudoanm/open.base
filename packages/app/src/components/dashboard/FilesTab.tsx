@@ -15,6 +15,12 @@ export default function FilesTab() {
   const [isPublic, setIsPublic] = useState(false);
   const [selected, setSelected] = useState<FileRecord | null>(null);
   const [tokenUrl, setTokenUrl] = useState('');
+  const [uploadPath, setUploadPath] = useState('/');
+  const [metadataText, setMetadataText] = useState('{}');
+  const [resumable, setResumable] = useState(false);
+  const [pathFilter, setPathFilter] = useState('');
+  const [thumbWidth, setThumbWidth] = useState(256);
+  const [thumbHeight, setThumbHeight] = useState(256);
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -31,12 +37,14 @@ export default function FilesTab() {
   const loadFiles = useCallback(async () => {
     if (!bucket) return;
     try {
-      const page = await getOpenBase().files.listFiles(bucket);
+      const page = pathFilter
+        ? await getOpenBase().files.listFilesInPath(bucket, pathFilter)
+        : await getOpenBase().files.listFiles(bucket);
       setFiles(page.files);
     } catch (e) {
       setError(errorMessage(e));
     }
-  }, [bucket]);
+  }, [bucket, pathFilter]);
 
   useEffect(() => {
     void loadBuckets();
@@ -79,7 +87,29 @@ export default function FilesTab() {
     if (!bucket) return;
     setError('');
     try {
-      await getOpenBase().files.upload(bucket, file);
+      const metadata = metadataText.trim()
+        ? (JSON.parse(metadataText) as unknown)
+        : {};
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const opts = { path: uploadPath || '/', metadata };
+      if (resumable) {
+        await getOpenBase().files.resumableUploadBytes(
+          bucket,
+          file.name,
+          bytes,
+          file.type || undefined,
+          256 * 1024,
+          opts
+        );
+      } else {
+        await getOpenBase().files.uploadBytesWithOptions(
+          bucket,
+          file.name,
+          bytes,
+          file.type || undefined,
+          opts
+        );
+      }
       if (fileInput.current) fileInput.current.value = '';
       await loadFiles();
     } catch (e) {
@@ -164,6 +194,31 @@ export default function FilesTab() {
         {bucket ? (
           <>
             <Panel title={`Upload to ${bucket}`}>
+              <div className="grid gap-2 md:grid-cols-[130px_1fr_120px]">
+                <input
+                  className="input input-xs border-base-300 font-mono"
+                  value={uploadPath}
+                  onChange={(e) => setUploadPath(e.target.value)}
+                  placeholder="/docs/"
+                  title="logical path"
+                />
+                <input
+                  className="input input-xs border-base-300 font-mono"
+                  value={metadataText}
+                  onChange={(e) => setMetadataText(e.target.value)}
+                  placeholder='{"owner":"demo"}'
+                  title="metadata JSON"
+                />
+                <label className="flex items-center gap-1 text-xs">
+                  <input
+                    className="checkbox checkbox-xs"
+                    type="checkbox"
+                    checked={resumable}
+                    onChange={(e) => setResumable(e.target.checked)}
+                  />
+                  resumable chunks
+                </label>
+              </div>
               <input
                 ref={fileInput}
                 type="file"
@@ -176,12 +231,29 @@ export default function FilesTab() {
               <ErrorAlert error={error} />
             </Panel>
 
+            <div className="flex items-center gap-2">
+              <input
+                className="input input-xs border-base-300 w-44 font-mono"
+                placeholder="filter path, e.g. /docs/"
+                value={pathFilter}
+                onChange={(e) => setPathFilter(e.target.value)}
+              />
+              {pathFilter && (
+                <button
+                  className="btn btn-ghost btn-xs"
+                  onClick={() => setPathFilter('')}>
+                  clear
+                </button>
+              )}
+            </div>
+
             <div className="rounded-box border-base-300 bg-base-100 overflow-x-auto border">
               <table className="table">
                 <thead>
                   <tr>
                     <th>Preview</th>
                     <th>Filename</th>
+                    <th>Path</th>
                     <th>Type</th>
                     <th>Size</th>
                     <th>Uploaded</th>
@@ -213,6 +285,7 @@ export default function FilesTab() {
                           )}
                         </td>
                         <td className="font-mono text-sm">{f.filename}</td>
+                        <td className="font-mono text-xs">{f.path || '/'}</td>
                         <td className="text-xs">{f.mime_type}</td>
                         <td className="text-xs">
                           {(f.size / 1024).toFixed(1)} KB
@@ -287,10 +360,38 @@ export default function FilesTab() {
                 new token
               </button>
             </div>
+            {selected.mime_type.startsWith('image/') && (
+              <div className="border-base-300 flex flex-col gap-2 rounded border p-2">
+                <div className="flex items-center gap-2 text-xs">
+                  <span>Resize</span>
+                  <input
+                    className="input input-xs border-base-300 w-16"
+                    type="number"
+                    value={thumbWidth}
+                    onChange={(e) =>
+                      setThumbWidth(Number(e.target.value) || 256)
+                    }
+                  />
+                  ×
+                  <input
+                    className="input input-xs border-base-300 w-16"
+                    type="number"
+                    value={thumbHeight}
+                    onChange={(e) =>
+                      setThumbHeight(Number(e.target.value) || 256)
+                    }
+                  />
+                  <CopyButton
+                    text={`${getOpenBase().files.downloadUrl(bucket, selected.id)}/thumb?width=${thumbWidth}&height=${thumbHeight}`}
+                    label="copy thumb URL"
+                  />
+                </div>
+              </div>
+            )}
             <p className="text-base-content/60 text-xs">
-              Protected files need a short-lived token. Public bucket files can
-              be opened directly; thumbnails are available at{' '}
-              <code>/thumb</code> for image uploads.
+              Protected files need a short-lived token. Downloads support
+              Range/HEAD; resumable uploads are idempotent by server offset;
+              thumbnails accept width/height for image uploads.
             </p>
           </>
         )}

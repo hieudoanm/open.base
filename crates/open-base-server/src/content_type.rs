@@ -18,6 +18,8 @@ pub async fn require_json_content_type(request: Request, next: Next) -> Response
             .unwrap_or("");
         if !content_type.starts_with("application/json")
             && !content_type.starts_with("multipart/form-data")
+            && !content_type.starts_with("application/octet-stream")
+            && !content_type.starts_with("application/offset+octet-stream")
         {
             return (
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,

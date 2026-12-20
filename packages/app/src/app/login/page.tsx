@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { getOpenBase, isAuthed, saveSession } from '@/lib/open-base';
 import { errorMessage } from '@/lib/api';
+import {
+  passkeyRequestOptions,
+  serializeAuthenticationCredential,
+} from '@/lib/webauthn';
 
 type Mode = 'login' | 'register' | 'forgot';
 
@@ -24,8 +28,8 @@ export default function LoginPage() {
     if (isAuthed()) router.replace('/dashboard');
   }, [router]);
 
-  async function finish(token: string) {
-    saveSession(token);
+  async function finish(session: { token: string; refresh_token?: string }) {
+    saveSession(session.token, session.refresh_token);
     router.push('/dashboard');
   }
 
@@ -38,12 +42,12 @@ export default function LoginPage() {
     try {
       if (otpStage) {
         const res = await bz.auth.authWithOtp(email, otp);
-        await finish(res.token);
+        await finish(res);
         return;
       }
       if (mfaStage) {
         const res = await bz.auth.mfaLogin({ email, password, code: otp });
-        await finish(res.token);
+        await finish(res);
         return;
       }
       if (mode === 'forgot') {
@@ -64,7 +68,7 @@ export default function LoginPage() {
         setOtp('');
         return;
       }
-      await finish((res as { token: string }).token);
+      await finish(res as { token: string; refresh_token?: string });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -87,12 +91,37 @@ export default function LoginPage() {
     }
   }
 
+  async function passkeyLogin() {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      if (!window.PublicKeyCredential)
+        throw new Error('This browser does not support passkeys');
+      const bz = getOpenBase();
+      const challenge = await bz.auth.passkeyLoginStart(email || undefined);
+      const credential = (await navigator.credentials.get({
+        publicKey: passkeyRequestOptions(challenge.public_key),
+      })) as PublicKeyCredential | null;
+      if (!credential) throw new Error('Passkey authentication was cancelled');
+      const res = await bz.auth.passkeyLoginFinish({
+        challengeId: challenge.challenge_id,
+        credential: serializeAuthenticationCredential(credential),
+      });
+      await finish(res);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function anonymous() {
     setError('');
     setBusy(true);
     try {
       const res = await getOpenBase().auth.signInAnonymously();
-      await finish(res.token);
+      await finish(res);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -193,6 +222,12 @@ export default function LoginPage() {
                 </button>
               </div>
               <button
+                className="btn btn-secondary btn-sm"
+                disabled={busy}
+                onClick={() => void passkeyLogin()}>
+                Sign in with a passkey
+              </button>
+              <button
                 className="btn btn-ghost btn-sm"
                 disabled={busy}
                 onClick={() => void anonymous()}>
@@ -235,7 +270,8 @@ export default function LoginPage() {
               </div>
               <p className="text-base-content/50 text-xs">
                 OAuth providers are enabled from the Settings page after
-                configuring client credentials.
+                configuring client credentials. Passkey sign-in uses the entered
+                email when present, or discoverable credentials otherwise.
               </p>
             </>
           )}

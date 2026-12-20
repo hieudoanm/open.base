@@ -179,3 +179,12 @@ fn test_validate_data_multiple_errors() {
 }
 
 // --- data_dir ---
+
+#[test]
+fn test_validate_data_rejects_scalar_documents_even_when_schemaless() {
+    for value in [json!(null), json!(true), json!(1), json!("text"), json!([])] {
+        let err = validate_data(&value, "{}").unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+    }
+    validate_data(&json!({}), "{}").unwrap();
+}

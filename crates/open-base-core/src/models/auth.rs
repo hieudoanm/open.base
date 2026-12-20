@@ -20,6 +20,37 @@ pub struct LoginRequest {
 pub struct LoginResponse {
     pub user: UserResponse,
     pub token: String,
+    /// Opaque refresh credential for persistent server-side sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    /// Server-side session id associated with `refresh_token`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+}
+
+/// A persistent authentication session. Refresh-token hashes are never exposed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthSession {
+    pub id: String,
+    pub user_id: String,
+    #[serde(default)]
+    pub user_agent: String,
+    #[serde(default)]
+    pub ip: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub last_used_at: String,
+    pub expires_at: String,
+    /// Empty while active; RFC3339 timestamp after revocation.
+    #[serde(default)]
+    pub revoked_at: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct RefreshTokenRequest {
+    #[serde(default)]
+    pub refresh_token: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,4 +144,20 @@ pub struct UserRules {
     pub update_rule: String,
     #[serde(default)]
     pub delete_rule: String,
+}
+
+/// Stored passkey metadata. `credential` is serialized webauthn-rs credential
+/// JSON and is intentionally not exposed by management list endpoints.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasskeyRecord {
+    pub id: String,
+    pub user_id: String,
+    pub name: String,
+    pub credential_id: String,
+    #[serde(skip_serializing)]
+    pub credential: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub last_used_at: String,
 }

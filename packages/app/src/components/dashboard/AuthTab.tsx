@@ -1,6 +1,6 @@
 'use client';
 
-import type { User } from '@open-base/sdk';
+import type { AuthSession, PasskeyRecord, User } from '@open-base/sdk';
 import { useCallback, useEffect, useState } from 'react';
 import {
   apiDelete,
@@ -14,6 +14,10 @@ import {
 import type { Permission, UserRules, UsersPage } from '@/lib/admin-types';
 import { getOpenBase } from '@/lib/open-base';
 import { timeAgo, tryParseJson } from '@/lib/format';
+import {
+  passkeyCreationOptions,
+  serializeRegistrationCredential,
+} from '@/lib/webauthn';
 import { CopyButton, Empty, ErrorAlert, Field, JsonPreview, Panel } from './ui';
 
 const EMPTY_RULES: Required<UserRules> = {
@@ -51,18 +55,24 @@ export default function AuthTab() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [securityNotice, setSecurityNotice] = useState('');
+  const [passkeys, setPasskeys] = useState<PasskeyRecord[]>([]);
+  const [passkeyName, setPasskeyName] = useState('');
+  const [sessions, setSessions] = useState<AuthSession[]>([]);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     setError('');
     try {
       const q = queryString({ page, per_page: 50, filter, sort });
-      const [usersPage, perms, userRules, me] = await Promise.allSettled([
-        apiGet<UsersPage>(`/api/auth/users${q}`),
-        apiGet<Permission[]>('/api/permissions'),
-        apiGet<UserRules>('/api/auth/users/rules'),
-        getOpenBase().auth.me(),
-      ]);
+      const [usersPage, perms, userRules, me, passkeyResult, sessionResult] =
+        await Promise.allSettled([
+          apiGet<UsersPage>(`/api/auth/users${q}`),
+          apiGet<Permission[]>('/api/permissions'),
+          apiGet<UserRules>('/api/auth/users/rules'),
+          getOpenBase().auth.me(),
+          getOpenBase().auth.passkeys(),
+          getOpenBase().auth.sessions(),
+        ]);
       if (usersPage.status === 'fulfilled') {
         setUsers(usersPage.value.users);
         setTotal(usersPage.value.total);
@@ -75,6 +85,10 @@ export default function AuthTab() {
         setMe(me.value);
         setMeJson(JSON.stringify(me.value.data ?? {}, null, 2));
       }
+      if (passkeyResult.status === 'fulfilled')
+        setPasskeys(passkeyResult.value);
+      if (sessionResult.status === 'fulfilled')
+        setSessions(sessionResult.value);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -208,6 +222,48 @@ export default function AuthTab() {
       await apiPost('/api/auth/mfa/disable', { code: mfaCode });
       setMfaCode('');
       setSecurityNotice('MFA disabled');
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function registerPasskey() {
+    setSecurityNotice('');
+    try {
+      if (!window.PublicKeyCredential)
+        throw new Error('This browser does not support passkeys');
+      const challenge = await getOpenBase().auth.passkeyRegisterStart();
+      const credential = (await navigator.credentials.create({
+        publicKey: passkeyCreationOptions(challenge.public_key),
+      })) as PublicKeyCredential | null;
+      if (!credential) throw new Error('Passkey registration was cancelled');
+      await getOpenBase().auth.passkeyRegisterFinish({
+        challengeId: challenge.challenge_id,
+        credential: serializeRegistrationCredential(credential),
+        name: passkeyName || 'Passkey',
+      });
+      setPasskeyName('');
+      setSecurityNotice('Passkey registered');
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function deletePasskey(id: string) {
+    try {
+      await getOpenBase().auth.deletePasskey(id);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function revokeSession(id: string) {
+    try {
+      await getOpenBase().auth.revokeSession(id);
+      setSecurityNotice('Session revoked');
       await load();
     } catch (e) {
       setError(errorMessage(e));
@@ -551,6 +607,85 @@ export default function AuthTab() {
                 </div>
               </div>
             )}
+          </div>
+          <div className="border-base-300 flex flex-col gap-2 border-t pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold">Passkeys</span>
+              <span className="badge badge-xs badge-outline">
+                {passkeys.length}
+              </span>
+            </div>
+            <div className="flex gap-1">
+              <input
+                className="input input-xs border-base-300 flex-1"
+                placeholder="key name"
+                value={passkeyName}
+                onChange={(e) => setPasskeyName(e.target.value)}
+              />
+              <button
+                className="btn btn-outline btn-xs"
+                onClick={() => void registerPasskey()}>
+                Add
+              </button>
+            </div>
+            <div className="flex max-h-28 flex-col gap-1 overflow-y-auto">
+              {passkeys.map((key) => (
+                <div
+                  key={key.id}
+                  className="border-base-300 flex items-center gap-2 rounded border px-2 py-1 text-xs">
+                  <span className="flex-1 truncate">{key.name}</span>
+                  <span className="text-base-content/50">
+                    {timeAgo(key.created_at)}
+                  </span>
+                  <button
+                    className="btn btn-ghost btn-xs text-error"
+                    onClick={() => void deletePasskey(key.id)}>
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="border-base-300 flex flex-col gap-2 border-t pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold">Sessions</span>
+              <span className="badge badge-xs badge-outline">
+                {sessions.filter((s) => !s.revoked_at).length} active
+              </span>
+            </div>
+            <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+              {sessions.map((session) => (
+                <div
+                  key={session.id}
+                  className="border-base-300 flex items-center gap-2 rounded border px-2 py-1 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-mono">
+                      {session.user_agent || 'unknown device'}
+                    </div>
+                    <div className="text-base-content/50">
+                      {session.ip || 'no ip'} · used{' '}
+                      {session.last_used_at
+                        ? timeAgo(session.last_used_at)
+                        : 'never'}
+                    </div>
+                  </div>
+                  {session.revoked_at ? (
+                    <span className="badge badge-xs badge-ghost">revoked</span>
+                  ) : (
+                    <button
+                      className="btn btn-ghost btn-xs text-error"
+                      onClick={() => void revokeSession(session.id)}>
+                      revoke
+                    </button>
+                  )}
+                </div>
+              ))}
+              {sessions.length === 0 && (
+                <span className="text-base-content/50 text-xs">
+                  No persistent sessions.
+                </span>
+              )}
+            </div>
           </div>
           <div className="border-base-300 flex flex-col gap-2 border-t pt-3">
             <input

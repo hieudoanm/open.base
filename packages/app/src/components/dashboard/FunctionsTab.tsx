@@ -1,6 +1,6 @@
 'use client';
 
-import type { EdgeFunction } from '@open-base/sdk';
+import type { EdgeFunction, FunctionLog } from '@open-base/sdk';
 import { useCallback, useEffect, useState } from 'react';
 import { getOpenBase } from '@/lib/open-base';
 import { errorMessage } from '@/lib/api';
@@ -26,17 +26,32 @@ export default function FunctionsTab() {
   const [code, setCode] = useState(STARTER);
   const [input, setInput] = useState('{"name":"OpenBase"}');
   const [result, setResult] = useState<unknown>();
+  const [logs, setLogs] = useState<FunctionLog[]>([]);
+  const [invocationId, setInvocationId] = useState('');
+  const [invocationPolicy, setInvocationPolicy] = useState('authenticated');
+  const [timeoutMs, setTimeoutMs] = useState(5000);
+  const [fetchHosts, setFetchHosts] = useState('');
+  const [allowFetch, setAllowFetch] = useState(false);
+  const [allowWrite, setAllowWrite] = useState(false);
+  const [allowSecrets, setAllowSecrets] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setFunctions(await getOpenBase().functions.list());
+      const list = await getOpenBase().functions.list();
+      setFunctions(list);
+      if (selected)
+        setLogs(
+          await getOpenBase()
+            .functions.logs(selected)
+            .catch(() => [])
+        );
       setError('');
     } catch (e) {
       setError(errorMessage(e));
     }
-  }, []);
+  }, [selected]);
 
   useEffect(() => {
     void load();
@@ -46,6 +61,12 @@ export default function FunctionsTab() {
     setSelected(fn.name);
     setName(fn.name);
     setCode(fn.code);
+    setInvocationPolicy(fn.invocation_policy || 'authenticated');
+    setTimeoutMs(fn.timeout_ms || 5000);
+    setFetchHosts(fn.fetch_hosts || '');
+    setAllowFetch(Boolean(fn.allow_fetch));
+    setAllowWrite(Boolean(fn.allow_write));
+    setAllowSecrets(Boolean(fn.allow_secrets));
     setResult(undefined);
     setError('');
   }
@@ -54,7 +75,18 @@ export default function FunctionsTab() {
     setBusy(true);
     setError('');
     try {
-      const fn = await getOpenBase().functions.upsert(name.trim(), code);
+      const fn = await getOpenBase().functions.upsertWithOptions(
+        name.trim(),
+        code,
+        {
+          invocationPolicy,
+          timeoutMs,
+          fetchHosts,
+          allowFetch,
+          allowWrite,
+          allowSecrets,
+        }
+      );
       setSelected(fn.name);
       await load();
     } catch (e) {
@@ -75,6 +107,34 @@ export default function FunctionsTab() {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function invokeAsync() {
+    setBusy(true);
+    setError('');
+    try {
+      const id = await getOpenBase().functions.invokeAsync(
+        name.trim(),
+        parseJson(input)
+      );
+      setInvocationId(id);
+      setResult({ invocation: id, status: 'running' });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pollInvocation() {
+    if (!invocationId) return;
+    try {
+      const log = await getOpenBase().functions.invocation(invocationId);
+      setResult(log);
+      if (name.trim()) setLogs(await getOpenBase().functions.logs(name.trim()));
+    } catch (e) {
+      setError(errorMessage(e));
     }
   }
 
@@ -153,22 +213,89 @@ export default function FunctionsTab() {
               onChange={(e) => setCode(e.target.value)}
             />
           </Field>
+          <div className="grid gap-3 md:grid-cols-2">
+            <Field label="Invocation policy">
+              <select
+                className="select select-sm border-base-300"
+                value={invocationPolicy}
+                onChange={(e) => setInvocationPolicy(e.target.value)}>
+                {['public', 'authenticated', 'admin'].map((policy) => (
+                  <option key={policy}>{policy}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Timeout (ms)">
+              <input
+                className="input input-sm border-base-300"
+                type="number"
+                min={1}
+                value={timeoutMs}
+                onChange={(e) => setTimeoutMs(Number(e.target.value) || 5000)}
+              />
+            </Field>
+            <Field label="Fetch host allowlist">
+              <input
+                className="input input-sm border-base-300 font-mono"
+                placeholder="api.example.com,*.trusted.dev or *"
+                value={fetchHosts}
+                onChange={(e) => setFetchHosts(e.target.value)}
+              />
+            </Field>
+            <div className="flex items-end gap-3 pb-1 text-xs">
+              {(
+                [
+                  ['fetch', allowFetch, setAllowFetch],
+                  ['write', allowWrite, setAllowWrite],
+                  ['secrets', allowSecrets, setAllowSecrets],
+                ] as const
+              ).map(([label, value, setter]) => (
+                <label key={label} className="flex items-center gap-1">
+                  <input
+                    className="checkbox checkbox-xs"
+                    type="checkbox"
+                    checked={value}
+                    onChange={(e) => setter(e.target.checked)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
           <p className="text-base-content/60 text-xs">
             Export behavior is PocketBase/Supabase-like: define{' '}
             <code>handler(event)</code> or <code>main(event)</code>. The event
-            contains <code>input</code> and optional <code>auth</code>.
+            contains <code>input</code> and optional <code>auth</code>. Enabled
+            capabilities expose <code>openbase.records</code>,{' '}
+            <code>openbase.cache</code>, <code>openbase.secrets</code>,{' '}
+            <code>openbase.storage</code> and a host-allowlisted{' '}
+            <code>fetch()</code>.
           </p>
         </Panel>
 
         <Panel
           title="Invoke"
           actions={
-            <button
-              className="btn btn-secondary btn-sm"
-              disabled={busy || !name.trim()}
-              onClick={() => void invoke()}>
-              Run
-            </button>
+            <div className="flex gap-2">
+              {invocationId && (
+                <button
+                  className="btn btn-outline btn-sm"
+                  onClick={() => void pollInvocation()}>
+                  Poll async
+                </button>
+              )}
+              <button
+                className="btn btn-outline btn-sm"
+                disabled={busy || !name.trim()}
+                onClick={() => void invokeAsync()}>
+                Run async
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={busy || !name.trim()}
+                onClick={() => void invoke()}>
+                Run
+              </button>
+            </div>
           }>
           <Field label="Input JSON">
             <textarea
@@ -178,6 +305,33 @@ export default function FunctionsTab() {
             />
           </Field>
           {result !== undefined && <JsonPreview value={result} />}
+        </Panel>
+
+        <Panel title={`Execution logs (${logs.length})`}>
+          <div className="flex max-h-56 flex-col gap-2 overflow-y-auto">
+            {logs.map((log) => (
+              <div
+                key={log.id}
+                className="border-base-300 rounded border p-2 text-xs">
+                <div className="mb-1 flex gap-2">
+                  <span
+                    className={`badge badge-xs ${log.status === 'success' ? 'badge-success' : log.status === 'error' ? 'badge-error' : 'badge-info'}`}>
+                    {log.status}
+                  </span>
+                  <span className="font-mono">{log.duration_ms ?? 0}ms</span>
+                  <span className="text-base-content/50 truncate">
+                    {log.created_at}
+                  </span>
+                </div>
+                {log.error ? (
+                  <code className="text-error break-all">{log.error}</code>
+                ) : (
+                  <code className="break-all">{log.result || '(running)'}</code>
+                )}
+              </div>
+            ))}
+            {logs.length === 0 && <Empty>No invocations logged yet.</Empty>}
+          </div>
         </Panel>
         <ErrorAlert error={error} />
       </div>

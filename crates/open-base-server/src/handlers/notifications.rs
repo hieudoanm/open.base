@@ -18,7 +18,7 @@ pub async fn handle_notifications_create(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<CreateNotificationRequest>,
-) -> std::result::Result<Json<Notification>, AppError> {
+) -> std::result::Result<(StatusCode, Json<Notification>), AppError> {
     extract_claims(&headers)?;
 
     if req.title.is_empty() {
@@ -53,7 +53,7 @@ pub async fn handle_notifications_create(
         serde_json::to_value(&notification_entry).unwrap_or_default(),
     );
 
-    Ok(Json(notification_entry))
+    Ok((StatusCode::CREATED, Json(notification_entry)))
 }
 
 pub async fn handle_notifications_get(

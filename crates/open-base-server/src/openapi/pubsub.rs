@@ -13,7 +13,7 @@ pub fn paths() -> serde_json::Map<String, serde_json::Value> {
                 "post": {"summary": "Publish message to topic", "tags": ["Pub/Sub"], "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"body": {"type": "string"}}, "required": ["body"]}}}}, "responses": {"201": {"description": "Published message"}, "400": {"description": "Missing body"}}}
             },
             "/api/pubsub/{name}/stream": {
-                "get": {"summary": "SSE stream for pub/sub topic", "tags": ["Pub/Sub"], "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "SSE event stream"}}}
+                "get": {"summary": "SSE stream for pub/sub topic", "description": "Authenticated server-sent events stream scoped to the named topic; messages from other topics are not sent.", "tags": ["Pub/Sub"], "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "SSE event stream"}, "401": {"description": "Authentication required"}, "404": {"description": "Topic not found"}}}
             }
     }).as_object().unwrap().clone()
 }

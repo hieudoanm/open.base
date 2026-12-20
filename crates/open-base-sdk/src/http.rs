@@ -29,6 +29,8 @@ pub struct ClientOptions {
     pub url: String,
     /// Bearer token attached to every request.
     pub token: Option<String>,
+    /// Persistent-session refresh token retained for renewal.
+    pub refresh_token: Option<String>,
     /// Extra headers sent with every request.
     pub headers: HashMap<String, String>,
 }
@@ -98,6 +100,7 @@ pub enum Body {
 pub(crate) struct Inner {
     pub base_url: String,
     pub token: RwLock<Option<String>>,
+    pub refresh_token: RwLock<Option<String>>,
     pub headers: HashMap<String, String>,
     #[cfg(not(target_arch = "wasm32"))]
     pub client: reqwest::Client,
@@ -120,6 +123,7 @@ impl HttpClient {
             inner: Arc::new(Inner {
                 base_url,
                 token: RwLock::new(options.token),
+                refresh_token: RwLock::new(options.refresh_token),
                 headers: options.headers,
                 #[cfg(not(target_arch = "wasm32"))]
                 client,
@@ -139,6 +143,18 @@ impl HttpClient {
         }
     }
 
+    /// Current refresh token, if any.
+    pub fn refresh_token(&self) -> Option<String> {
+        self.inner.refresh_token.read().ok().and_then(|t| t.clone())
+    }
+
+    /// Sets or clears the persistent-session refresh token.
+    pub fn set_refresh_token(&self, token: Option<String>) {
+        if let Ok(mut guard) = self.inner.refresh_token.write() {
+            *guard = token;
+        }
+    }
+
     /// Absolute URL for an API path.
     /// Base URL the client was configured with (no trailing slash).
     pub fn base_url(&self) -> String {
@@ -154,7 +170,9 @@ impl HttpClient {
         format!("{}{path}", self.inner.base_url)
     }
 
-    /// WebSocket URL for `/ws`.
+    /// WebSocket URL for `/ws`. Credentials are deliberately not placed in
+    /// the query string; realtime clients send an ordered `auth` frame as the
+    /// first message after the socket opens.
     pub fn ws_url(&self) -> String {
         let base = &self.inner.base_url;
         let scheme = if base.starts_with("https://") {
@@ -229,6 +247,18 @@ impl HttpClient {
 
     pub async fn patch<T: DeserializeOwned>(&self, path: &str, body: Option<Body>) -> Result<T> {
         self.request_typed("PATCH", path, body).await
+    }
+
+    /// PATCH with explicit per-request headers (used by resumable uploads).
+    pub(crate) async fn patch_with_headers<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Option<Body>,
+        headers: &HashMap<String, String>,
+    ) -> Result<T> {
+        let value = self.request("PATCH", path, body, headers).await?;
+        serde_json::from_value(value)
+            .map_err(|e| OpenBaseError::Codec(format!("decode response: {e}")))
     }
 
     pub async fn put<T: DeserializeOwned>(&self, path: &str, body: Option<Body>) -> Result<T> {

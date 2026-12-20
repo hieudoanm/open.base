@@ -9,6 +9,16 @@ use crate::handlers::AppState;
 use open_base_core::db;
 use open_base_core::models::*;
 
+fn role_at_least(role: &str, required: &str) -> bool {
+    let rank = |r: &str| match r {
+        "viewer" => 1,
+        "editor" => 2,
+        "admin" => 3,
+        _ => 0,
+    };
+    rank(role) >= rank(required)
+}
+
 pub fn require_role(
     conn: &Connection,
     user_id: &str,
@@ -24,7 +34,7 @@ pub fn require_role(
         .filter_map(|r| r.ok())
         .collect();
     for role in &roles {
-        if role == "admin" || role == required {
+        if role_at_least(role, required) {
             return Ok(());
         }
     }
@@ -38,7 +48,7 @@ pub fn require_role(
             .filter_map(|r| r.ok())
             .collect();
         for role in &global_roles {
-            if role == "admin" || role == required {
+            if role_at_least(role, required) {
                 return Ok(());
             }
         }

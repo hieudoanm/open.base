@@ -23,7 +23,7 @@ pub async fn create_collection(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<CreateCollectionRequest>,
-) -> std::result::Result<Json<Collection>, AppError> {
+) -> std::result::Result<(StatusCode, Json<Collection>), AppError> {
     let claims = extract_claims(&headers)?;
     if req.name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
@@ -44,7 +44,7 @@ pub async fn create_collection(
         webhook::EVENT_COLLECTION_CREATE,
         webhook::webhook_collection_data(&c),
     );
-    Ok(Json(c))
+    Ok((StatusCode::CREATED, Json(c)))
 }
 
 pub async fn get_collection(

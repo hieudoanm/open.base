@@ -145,7 +145,7 @@ async fn test_notification_create() {
     let body = serde_json::json!({"title": "Test Notification", "body": "Hello", "type": "info"});
     let (status, value) =
         request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     assert_eq!(value["title"], "Test Notification");
     assert!(!value["id"].as_str().unwrap_or("").is_empty());
     assert_eq!(value["type"], "info");
@@ -159,11 +159,11 @@ async fn test_notification_list() {
 
     let body = serde_json::json!({"title": "N1", "type": "success"});
     let (status, _) = request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let body = serde_json::json!({"title": "N2", "type": "warning"});
     let (status, _) = request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let (status, value) = get_json(&app, "/api/notifications", Some(&token)).await;
     assert_eq!(status, StatusCode::OK);

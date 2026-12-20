@@ -1,242 +1,45 @@
 pub fn paths() -> serde_json::Map<String, serde_json::Value> {
     serde_json::json!({
-            "/api/auth/register": {
-                "post": {
-                    "summary": "Register a new user",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "email": {"type": "string", "format": "email"},
-                        "password": {"type": "string", "minLength": 6}
-                    }, "required": ["email", "password"]}}}},
-                    "responses": {
-                        "200": {"description": "User registered"},
-                        "400": {"description": "Bad request"}
-                    }
-                }
-            },
-            "/api/auth/me": {
-                "get": {
-                    "summary": "Get current user profile",
-                    "tags": ["Auth"],
-                    "responses": {"200": {"description": "User profile with custom data and verified flag"}, "401": {"description": "Unauthorized"}}
-                },
-                "patch": {
-                    "summary": "Update custom data fields and/or password",
-                    "tags": ["Auth"],
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "data": {"type": "object"},
-                        "password": {"type": "string"},
-                        "current_password": {"type": "string"}
-                    }}}}},
-                    "responses": {"200": {"description": "Updated user"}, "401": {"description": "Wrong current password"}}
-                }
-            },
-            "/api/auth/forgot-password": {
-                "post": {
-                    "summary": "Request a password reset email",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"]}}}},
-                    "responses": {"200": {"description": "Reset email sent (dev_token included when SMTP is not configured)"}}
-                }
-            },
-            "/api/auth/reset-password": {
-                "post": {
-                    "summary": "Reset password with a reset token",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "token": {"type": "string"},
-                        "password": {"type": "string", "minLength": 6}
-                    }, "required": ["token", "password"]}}}},
-                    "responses": {"200": {"description": "Password updated"}, "400": {"description": "Invalid or expired token"}}
-                }
-            },
-            "/api/auth/verify-email": {
-                "post": {
-                    "summary": "Request an email verification link",
-                    "tags": ["Auth"],
-                    "responses": {"200": {"description": "Verification email sent (dev_token included when SMTP is not configured)"}}
-                }
-            },
-            "/api/auth/verify-email/confirm": {
-                "post": {
-                    "summary": "Confirm email with a verification token",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"token": {"type": "string"}}, "required": ["token"]}}}},
-                    "responses": {"200": {"description": "Email verified"}, "400": {"description": "Invalid or expired token"}}
-                }
-            },
-            "/api/auth/users": {
-                "get": {
-                    "summary": "List users (managed auth collection; admins see all, others filtered by list_rule/self)",
-                    "tags": ["Auth"],
-                    "parameters": [
-                        {"name": "page", "in": "query", "schema": {"type": "integer"}},
-                        {"name": "per_page", "in": "query", "schema": {"type": "integer"}},
-                        {"name": "filter", "in": "query", "schema": {"type": "string"}},
-                        {"name": "sort", "in": "query", "schema": {"type": "string"}}
-                    ],
-                    "responses": {"200": {"description": "Paginated users"}, "401": {"description": "Unauthorized"}}
-                }
-            },
-            "/api/auth/users/rules": {
-                "get": {
-                    "summary": "Get users-collection rule expressions (admin)",
-                    "tags": ["Auth"],
-                    "responses": {"200": {"description": "{list_rule, view_rule, create_rule, update_rule, delete_rule}"}}
-                },
-                "patch": {
-                    "summary": "Set users-collection rule expressions (admin)",
-                    "tags": ["Auth"],
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "list_rule": {"type": "string"}, "view_rule": {"type": "string"},
-                        "create_rule": {"type": "string"}, "update_rule": {"type": "string"},
-                        "delete_rule": {"type": "string"}
-                    }}}}},
-                    "responses": {"200": {"description": "Updated rules"}, "400": {"description": "Invalid rule expression"}}
-                }
-            },
-            "/api/auth/users/{id}": {
-                "get": {
-                    "summary": "Get a user (self/admin, or view_rule match)",
-                    "tags": ["Auth"],
-                    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
-                    "responses": {"200": {"description": "User profile"}, "403": {"description": "Rule denied"}, "404": {"description": "Not found"}}
-                }
-            },
-            "/api/batch": {
-                "post": {
-                    "summary": "Batch requests — array of {method, url, body} dispatched through the API, returns [{status, body}]. Also available as ?batch=1 on any /api/* request with a JSON array body",
-                    "tags": ["System"],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "requests": {"type": "array", "items": {"type": "object", "properties": {
-                            "method": {"type": "string"}, "url": {"type": "string"}, "body": {}
-                        }}}
-                    }, "required": ["requests"]}}}},
-                    "responses": {"200": {"description": "Array of {status, body} in request order"}}
-                }
-            },
-            "/api/auth/request-otp": {
-                "post": {
-                    "summary": "Request a one-time sign-in code (emailed; dev_otp returned when SMTP is not configured)",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"]}}}},
-                    "responses": {"200": {"description": "Code sent"}}
-                }
-            },
-            "/api/auth/auth-with-otp": {
-                "post": {
-                    "summary": "Exchange email + OTP code for a JWT (passwordless login)",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "email": {"type": "string"}, "otp": {"type": "string"}
-                    }, "required": ["email", "otp"]}}}},
-                    "responses": {"200": {"description": "Login success, returns token"}, "401": {"description": "Invalid or expired code"}}
-                }
-            },
-            "/api/auth/oauth/{provider}": {
-                "get": {
-                    "summary": "Start OAuth2 sign-in — 302 redirect to the provider (google, github)",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "parameters": [{"name": "provider", "in": "path", "required": true, "schema": {"type": "string", "enum": ["google", "github"]}}],
-                    "responses": {"302": {"description": "Redirect to provider authorize page"}, "400": {"description": "Provider not configured"}, "404": {"description": "Unknown provider"}}
-                }
-            },
-            "/api/auth/oauth/{provider}/callback": {
-                "get": {
-                    "summary": "OAuth2 callback — exchanges code, finds-or-creates user, returns JWT",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "parameters": [
-                        {"name": "provider", "in": "path", "required": true, "schema": {"type": "string"}},
-                        {"name": "code", "in": "query", "schema": {"type": "string"}},
-                        {"name": "state", "in": "query", "schema": {"type": "string"}}
-                    ],
-                    "responses": {"200": {"description": "Login success, returns token"}, "400": {"description": "Invalid state/code or provider error"}}
-                }
-            },
-            "/api/auth/users/{id}/impersonate": {
-                "post": {
-                    "summary": "Impersonate a user — admin-only, returns a user-scoped JWT",
-                    "tags": ["Auth"],
-                    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
-                    "responses": {"200": {"description": "Login response for the target user"}, "403": {"description": "Admin role required"}, "404": {"description": "User not found"}}
-                }
-            },
-            "/api/auth/refresh": {
-                "post": {
-                    "summary": "Refresh the session — valid Bearer token exchanged for a fresh JWT",
-                    "tags": ["Auth"],
-                    "responses": {"200": {"description": "LoginResponse with fresh token"}, "401": {"description": "Unauthorized"}}
-                }
-            },
-            "/api/auth/mfa/enable": {
-                "post": {
-                    "summary": "Start TOTP MFA enrollment — returns secret + otpauth URL",
-                    "tags": ["Auth"],
-                    "responses": {"200": {"description": "{secret, otpauth_url}"}, "400": {"description": "MFA already enabled"}}
-                }
-            },
-            "/api/auth/mfa/confirm": {
-                "post": {
-                    "summary": "Confirm MFA enrollment with a TOTP code",
-                    "tags": ["Auth"],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}}},
-                    "responses": {"200": {"description": "MFA enabled"}, "401": {"description": "Invalid code"}}
-                }
-            },
-            "/api/auth/mfa/disable": {
-                "post": {
-                    "summary": "Disable MFA — requires a valid TOTP code",
-                    "tags": ["Auth"],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}}},
-                    "responses": {"200": {"description": "MFA disabled"}, "401": {"description": "Invalid code"}}
-                }
-            },
-            "/api/auth/mfa/login": {
-                "post": {
-                    "summary": "Login with password + TOTP code (used when /api/auth/login returns mfa_required)",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "email": {"type": "string"}, "password": {"type": "string"}, "code": {"type": "string"}
-                    }, "required": ["email", "password", "code"]}}}},
-                    "responses": {"200": {"description": "LoginResponse with token"}, "401": {"description": "Invalid credentials or code"}}
-                }
-            },
-            "/api/auth/anonymous": {
-                "post": {
-                    "summary": "Anonymous sign-in — creates a passwordless user and returns a JWT",
-                    "description": "Supabase-style anonymous auth. The user gets `data.is_anonymous = true` and a synthetic `anon-*@anonymous.local` email. Link a real email + password later via PATCH /api/auth/me.",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"content": {"application/json": {"schema": {"type": "object"}}}},
-                    "responses": {
-                        "200": {"description": "LoginResponse with token and anonymous user"},
-                        "401": {"description": "Invalid credentials"}
-                    }
-                }
-            },
-            "/api/auth/login": {
-                "post": {
-                    "summary": "Login and get JWT token",
-                    "tags": ["Auth"],
-                    "security": [],
-                    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
-                        "email": {"type": "string"},
-                        "password": {"type": "string"}
-                    }, "required": ["email", "password"]}}}},
-                    "responses": {
-                        "200": {"description": "Login success, returns token"},
-                        "401": {"description": "Invalid credentials"}
-                    }
-                }
-            }
+        "/api/auth/register": {"post": {"summary": "Register a user", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "User registered"}}}},
+        "/api/auth/login": {"post": {"summary": "Email/password login", "description": "Returns user, access token, rotating refresh token and session id, or an MFA challenge.", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "Login response or MFA challenge"}, "401": {"description": "Invalid credentials"}}}},
+        "/api/auth/anonymous": {"post": {"summary": "Anonymous sign-in", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "Session response"}}}},
+        "/api/auth/me": {
+            "get": {"summary": "Current user", "tags": ["Auth"], "responses": {"200": {"description": "User"}}},
+            "patch": {"summary": "Update current user data/email/password", "tags": ["Auth"], "responses": {"200": {"description": "Updated user"}}}
+        },
+        "/api/auth/refresh": {"post": {"summary": "Rotate a persistent refresh token", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "Fresh access token and rotated refresh token"}, "401": {"description": "Invalid/expired refresh token"}}}},
+        "/api/auth/logout": {"post": {"summary": "Revoke a refresh session", "tags": ["Auth"], "responses": {"200": {"description": "Logged out"}}}},
+        "/api/auth/sessions": {"get": {"summary": "List persistent sessions", "tags": ["Auth"], "responses": {"200": {"description": "Session list"}}}},
+        "/api/auth/sessions/{id}": {"delete": {"summary": "Revoke a persistent session", "tags": ["Auth"], "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"204": {"description": "Revoked"}}}},
+        "/api/auth/passkeys/register/start": {"post": {"summary": "Start WebAuthn registration", "tags": ["Auth", "Passkeys"], "responses": {"200": {"description": "challenge_id and public_key creation options"}}}},
+        "/api/auth/passkeys/register/finish": {"post": {"summary": "Finish WebAuthn registration", "tags": ["Auth", "Passkeys"], "responses": {"201": {"description": "Registered passkey metadata"}, "400": {"description": "Invalid/expired challenge or credential"}}}},
+        "/api/auth/passkeys/login/start": {"post": {"summary": "Start passwordless WebAuthn login", "tags": ["Auth", "Passkeys"], "security": [], "responses": {"200": {"description": "challenge_id and public_key request options"}}}},
+        "/api/auth/passkeys/login/finish": {"post": {"summary": "Finish passwordless WebAuthn login", "tags": ["Auth", "Passkeys"], "security": [], "responses": {"200": {"description": "Session response"}, "401": {"description": "Assertion rejected"}}}},
+        "/api/auth/passkeys": {"get": {"summary": "List user passkeys", "tags": ["Auth", "Passkeys"], "responses": {"200": {"description": "Passkey metadata without private credential material"}}}},
+        "/api/auth/passkeys/{id}": {"delete": {"summary": "Delete a passkey", "tags": ["Auth", "Passkeys"], "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"204": {"description": "Deleted"}}}},
+        "/api/auth/request-otp": {"post": {"summary": "Request email OTP", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "OTP sent"}}}},
+        "/api/auth/auth-with-otp": {"post": {"summary": "Login with email OTP", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "Session response"}}}},
+        "/api/auth/oauth/{provider}": {"get": {"summary": "Start OAuth2/generic OIDC sign-in", "tags": ["Auth", "OIDC"], "security": [], "parameters": [{"name": "provider", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"307": {"description": "Provider redirect"}, "400": {"description": "Provider not configured"}}}},
+        "/api/auth/oauth/{provider}/callback": {"get": {"summary": "OAuth2/OIDC callback", "tags": ["Auth", "OIDC"], "security": [], "responses": {"200": {"description": "Session response"}, "400": {"description": "Invalid state/code/provider response"}}}},
+        "/api/auth/forgot-password": {"post": {"summary": "Request password reset", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "Reset email sent"}}}},
+        "/api/auth/reset-password": {"post": {"summary": "Complete password reset", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "Password updated"}}}},
+        "/api/auth/verify-email": {"post": {"summary": "Request email verification", "tags": ["Auth"], "responses": {"200": {"description": "Verification email sent"}}}},
+        "/api/auth/verify-email/confirm": {"post": {"summary": "Confirm email verification", "tags": ["Auth"], "security": [], "responses": {"200": {"description": "Email verified"}}}},
+        "/api/auth/mfa/enable": {"post": {"summary": "Start TOTP enrollment", "tags": ["Auth", "MFA"], "responses": {"200": {"description": "Secret and otpauth URL"}}}},
+        "/api/auth/mfa/confirm": {"post": {"summary": "Confirm TOTP enrollment", "tags": ["Auth", "MFA"], "responses": {"200": {"description": "MFA enabled"}}}},
+        "/api/auth/mfa/disable": {"post": {"summary": "Disable TOTP MFA", "tags": ["Auth", "MFA"], "responses": {"200": {"description": "MFA disabled"}}}},
+        "/api/auth/mfa/login": {"post": {"summary": "Complete password+TOTP login", "tags": ["Auth", "MFA"], "security": [], "responses": {"200": {"description": "Session response"}}}},
+        "/api/auth/users": {"get": {"summary": "List users", "tags": ["Auth", "Users"], "responses": {"200": {"description": "Paginated users"}}}},
+        "/api/auth/users/rules": {
+            "get": {"summary": "Get users collection rules", "tags": ["Auth", "Users"], "responses": {"200": {"description": "Rules"}}},
+            "patch": {"summary": "Update users collection rules", "tags": ["Auth", "Users"], "responses": {"200": {"description": "Updated rules"}}}
+        },
+        "/api/auth/users/{id}": {"get": {"summary": "Get user", "tags": ["Auth", "Users"], "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "User"}}}},
+        "/api/auth/users/{id}/impersonate": {"post": {"summary": "Impersonate user (admin)", "tags": ["Auth", "Users"], "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "Target user session"}}}},
+        "/api/api-keys": {
+            "get": {"summary": "List scoped API keys", "tags": ["API keys"], "responses": {"200": {"description": "Key metadata"}}},
+            "post": {"summary": "Create scoped API key", "tags": ["API keys"], "responses": {"201": {"description": "Metadata plus plaintext shown once"}}}
+        },
+        "/api/api-keys/{id}": {"delete": {"summary": "Revoke scoped API key", "tags": ["API keys"], "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"204": {"description": "Revoked"}}}}
     }).as_object().unwrap().clone()
 }

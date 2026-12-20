@@ -4,7 +4,7 @@ pub async fn list_cron_jobs(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
 ) -> std::result::Result<Json<Vec<CronJob>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -19,7 +19,7 @@ pub async fn create_cron_job(
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<CreateCronJobRequest>,
 ) -> std::result::Result<(StatusCode, Json<CronJob>), AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     if req.name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
     }
@@ -63,7 +63,7 @@ pub async fn get_cron_job(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<CronJob>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -80,7 +80,7 @@ pub async fn update_cron_job(
     Path(id): Path<String>,
     Json(req): Json<UpdateCronJobRequest>,
 ) -> std::result::Result<Json<CronJob>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -113,7 +113,7 @@ pub async fn delete_cron_job(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<StatusCode, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -138,7 +138,7 @@ pub async fn run_cron_job(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<Value>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let job = {
         let conn = state
             .db
@@ -156,7 +156,7 @@ pub async fn list_cron_job_logs(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<Vec<CronJobLog>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()

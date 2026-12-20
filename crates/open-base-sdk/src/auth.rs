@@ -9,7 +9,9 @@ use serde_json::{Value, json};
 
 use crate::error::Result;
 use crate::http::{HttpClient, json_body, json_of};
-use crate::types::{LoginResponse, LoginResult, User};
+use crate::types::{
+    AuthSession, LoginResponse, LoginResult, PasskeyChallenge, PasskeyRecord, User,
+};
 
 /// Email + password credentials.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +59,11 @@ impl AuthClient {
         AuthClient { http }
     }
 
+    fn store_session(&self, session: &LoginResponse) {
+        self.http.set_token(Some(session.token.clone()));
+        self.http.set_refresh_token(session.refresh_token.clone());
+    }
+
     /// Creates the account and returns the user — call [`login`](Self::login) next.
     pub async fn register(&self, creds: &Credentials) -> Result<User> {
         self.http.post("/api/auth/register", json_of(creds)?).await
@@ -68,8 +75,8 @@ impl AuthClient {
     /// On success the session token is stored automatically.
     pub async fn login(&self, creds: &Credentials) -> Result<LoginResult> {
         let res: LoginResult = self.http.post("/api/auth/login", json_of(creds)?).await?;
-        if let Some(token) = res.token() {
-            self.http.set_token(Some(token.to_string()));
+        if let LoginResult::Session(session) = &res {
+            self.store_session(session);
         }
         Ok(res)
     }
@@ -86,20 +93,70 @@ impl AuthClient {
             .http
             .post("/api/auth/mfa/login", json_body(body))
             .await?;
-        self.http.set_token(Some(res.token.clone()));
+        self.store_session(&res);
         Ok(res)
     }
 
-    /// Exchange the current token for a fresh one (PocketBase `auth-refresh`).
+    /// Exchange the stored refresh token for a rotated refresh token and a
+    /// fresh access token. Falls back to the legacy Bearer-token renewal path
+    /// when no refresh token is stored.
     pub async fn refresh(&self) -> Result<LoginResponse> {
-        let res: LoginResponse = self.http.post("/api/auth/refresh", None).await?;
-        self.http.set_token(Some(res.token.clone()));
+        let body = self
+            .http
+            .refresh_token()
+            .and_then(|token| json_body(json!({ "refresh_token": token })));
+        let res: LoginResponse = self.http.post("/api/auth/refresh", body).await?;
+        self.store_session(&res);
         Ok(res)
     }
 
-    /// Clears the in-memory session token.
+    /// Refresh using an explicit token and store the rotated session.
+    pub async fn refresh_with_token(&self, refresh_token: &str) -> Result<LoginResponse> {
+        let res: LoginResponse = self
+            .http
+            .post(
+                "/api/auth/refresh",
+                json_body(json!({ "refresh_token": refresh_token })),
+            )
+            .await?;
+        self.store_session(&res);
+        Ok(res)
+    }
+
+    /// Lists persistent sessions for the current user.
+    pub async fn sessions(&self) -> Result<Vec<AuthSession>> {
+        self.http.get("/api/auth/sessions").await
+    }
+
+    /// Revokes one persistent session by id.
+    pub async fn revoke_session(&self, id: &str) -> Result<()> {
+        self.http
+            .delete(&format!(
+                "/api/auth/sessions/{}",
+                crate::records::url_encode(id)
+            ))
+            .await
+    }
+
+    /// Revokes the stored server-side session and clears local tokens.
+    pub async fn logout_session(&self) -> Result<()> {
+        if let Some(token) = self.http.refresh_token() {
+            let _: Value = self
+                .http
+                .post(
+                    "/api/auth/logout",
+                    json_body(json!({ "refresh_token": token })),
+                )
+                .await?;
+        }
+        self.logout();
+        Ok(())
+    }
+
+    /// Clears the in-memory session tokens without a server call.
     pub fn logout(&self) {
         self.http.set_token(None);
+        self.http.set_refresh_token(None);
     }
 
     /// `GET /api/auth/me` — the authenticated user.
@@ -169,7 +226,7 @@ impl AuthClient {
             .http
             .post("/api/auth/auth-with-otp", json_body(body))
             .await?;
-        self.http.set_token(Some(res.token.clone()));
+        self.store_session(&res);
         Ok(res)
     }
 
@@ -178,7 +235,83 @@ impl AuthClient {
     /// [`update_me`](Self::update_me) (`email` + `password`).
     pub async fn sign_in_anonymously(&self) -> Result<LoginResponse> {
         let res: LoginResponse = self.http.post("/api/auth/anonymous", None).await?;
-        self.http.set_token(Some(res.token.clone()));
+        self.store_session(&res);
+        Ok(res)
+    }
+
+    /// Starts a passkey registration ceremony for the authenticated user.
+    /// Browser clients must convert base64url fields in `public_key` to
+    /// `ArrayBuffer`s before calling `navigator.credentials.create()`.
+    pub async fn passkey_register_start(&self) -> Result<PasskeyChallenge> {
+        self.http
+            .post("/api/auth/passkeys/register/start", json_body(json!({})))
+            .await
+    }
+
+    /// Finishes passkey registration with the JSON-serialized
+    /// `PublicKeyCredential` returned by the browser authenticator.
+    pub async fn passkey_register_finish(
+        &self,
+        challenge_id: &str,
+        credential: Value,
+        name: Option<&str>,
+    ) -> Result<PasskeyRecord> {
+        self.http
+            .post(
+                "/api/auth/passkeys/register/finish",
+                json_body(json!({
+                    "challenge_id": challenge_id,
+                    "credential": credential,
+                    "name": name.unwrap_or(""),
+                })),
+            )
+            .await
+    }
+
+    /// Lists the authenticated user's passkeys.
+    pub async fn passkeys(&self) -> Result<Vec<PasskeyRecord>> {
+        self.http.get("/api/auth/passkeys").await
+    }
+
+    /// Deletes one of the authenticated user's passkeys.
+    pub async fn delete_passkey(&self, id: &str) -> Result<()> {
+        self.http
+            .delete(&format!(
+                "/api/auth/passkeys/{}",
+                crate::records::url_encode(id)
+            ))
+            .await
+    }
+
+    /// Starts a passwordless passkey login. `None` enables username-less /
+    /// discoverable-credential login; otherwise only that user's credentials
+    /// are accepted.
+    pub async fn passkey_login_start(&self, email: Option<&str>) -> Result<PasskeyChallenge> {
+        self.http
+            .post(
+                "/api/auth/passkeys/login/start",
+                json_body(json!({ "email": email.unwrap_or("") })),
+            )
+            .await
+    }
+
+    /// Finishes passkey login and stores the returned session tokens.
+    pub async fn passkey_login_finish(
+        &self,
+        challenge_id: &str,
+        credential: Value,
+    ) -> Result<LoginResponse> {
+        let res: LoginResponse = self
+            .http
+            .post(
+                "/api/auth/passkeys/login/finish",
+                json_body(json!({
+                    "challenge_id": challenge_id,
+                    "credential": credential,
+                })),
+            )
+            .await?;
+        self.store_session(&res);
         Ok(res)
     }
 

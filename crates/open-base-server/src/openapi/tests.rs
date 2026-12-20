@@ -37,3 +37,10 @@ fn has_components_field() {
     let spec = build_openapi_json();
     assert!(spec.get("components").is_some());
 }
+
+#[test]
+fn schemas_live_under_components() {
+    let spec = build_openapi_json();
+    assert!(spec["components"]["schemas"].get("Collection").is_some());
+    assert!(spec["components"]["schemas"].get("RecordsPage").is_some());
+}

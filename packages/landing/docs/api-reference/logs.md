@@ -28,7 +28,7 @@ Wipe all entries. `200` → `{"status": "cleared"}` (same shape as notifications
 
 ## `GET /api/logs/stream` — SSE
 
-Unauthenticated server-sent stream; each new entry arrives as a `data:` event
-with the `LogEntry` JSON. See
+Authenticated server-sent stream; each new entry arrives as a `data:` event with
+the `LogEntry` JSON. Unauthenticated requests return `401`. See
 [Notifications API](notifications.md#api-notificationsstream--sse) for the same
 pattern.

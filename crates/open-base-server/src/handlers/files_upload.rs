@@ -7,7 +7,7 @@ pub async fn upload_file(
     State(state): State<std::sync::Arc<AppState>>,
     Path(bucket): Path<String>,
     req: axum::extract::Request,
-) -> std::result::Result<Json<FileRecord>, AppError> {
+) -> std::result::Result<(StatusCode, Json<FileRecord>), AppError> {
     extract_claims(&headers)?;
 
     let content_type = headers
@@ -35,22 +35,47 @@ pub async fn upload_file(
     let stream = http_body_util::BodyDataStream::new(req.into_body());
     let mut multipart = multer::Multipart::new(stream, boundary);
 
-    let field = multipart
+    let mut file_name = "file".to_string();
+    let mut mime_type = "application/octet-stream".to_string();
+    let mut data = Vec::new();
+    let mut path = "/".to_string();
+    let mut metadata = serde_json::json!({});
+    let mut saw_file = false;
+    while let Some(field) = multipart
         .next_field()
         .await
         .map_err(|e| AppError::BadRequest(format!("multipart error: {e}")))?
-        .ok_or_else(|| AppError::BadRequest("no file field in multipart".into()))?;
-
-    let file_name = field.file_name().unwrap_or("file").to_string();
-    let mut mime_type = field
-        .content_type()
-        .map(|m| m.to_string())
-        .unwrap_or_else(|| "application/octet-stream".to_string());
-
-    let data = field
-        .bytes()
-        .await
-        .map_err(|e| AppError::BadRequest(format!("read file error: {e}")))?;
+    {
+        let field_name = field.name().unwrap_or("").to_string();
+        if field_name == "path" {
+            path = field.text().await.unwrap_or_else(|_| "/".into());
+            continue;
+        }
+        if field_name == "metadata" {
+            if let Ok(text) = field.text().await
+                && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+            {
+                metadata = value;
+            }
+            continue;
+        }
+        if !saw_file && (field_name == "file" || field.file_name().is_some()) {
+            saw_file = true;
+            file_name = field.file_name().unwrap_or("file").to_string();
+            mime_type = field
+                .content_type()
+                .map(|m| m.to_string())
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            data = field
+                .bytes()
+                .await
+                .map_err(|e| AppError::BadRequest(format!("read file error: {e}")))?
+                .to_vec();
+        }
+    }
+    if !saw_file {
+        return Err(AppError::BadRequest("no file field in multipart".into()));
+    }
 
     if data.len() > 10 * 1024 * 1024 {
         return Err(AppError::BadRequest("file too large, max 10MB".into()));
@@ -80,13 +105,15 @@ pub async fn upload_file(
         .get()
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?;
-    let record = db::insert_file(
+    let record = db::insert_file_with_meta(
         &conn,
         &bucket,
         &id,
         &file_name,
         &mime_type,
         data.len() as i64,
+        &path,
+        &metadata,
     )?;
-    Ok(Json(record))
+    Ok((StatusCode::CREATED, Json(record)))
 }

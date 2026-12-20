@@ -4,7 +4,7 @@ pub async fn list_ws_connections(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
 ) -> std::result::Result<Json<Vec<WSConnection>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -19,7 +19,7 @@ pub async fn get_ws_connection(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<WSConnection>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -35,7 +35,7 @@ pub async fn delete_ws_connection(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<StatusCode, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let _ = websocket::close_client(&state.ws_hub, &id).await;
     let conn = state
         .db
@@ -55,7 +55,7 @@ pub async fn broadcast_ws_message(
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<WSSendRequest>,
 ) -> std::result::Result<Json<Value>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let content = req.content;
 
     let ids: Vec<String> = {
@@ -86,7 +86,7 @@ pub async fn send_ws_message(
     Path(id): Path<String>,
     Json(req): Json<WSSendRequest>,
 ) -> std::result::Result<Json<Value>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let content = req.content;
 
     let sent =
@@ -107,7 +107,7 @@ pub async fn list_ws_messages(
     State(state): State<std::sync::Arc<AppState>>,
     Path(id): Path<String>,
 ) -> std::result::Result<Json<Vec<WSMessage>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()
@@ -125,7 +125,7 @@ pub async fn list_all_ws_messages(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
 ) -> std::result::Result<Json<Vec<WSMessage>>, AppError> {
-    extract_claims(&headers)?;
+    rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = state
         .db
         .get()

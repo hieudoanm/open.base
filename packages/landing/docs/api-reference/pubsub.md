@@ -2,8 +2,7 @@
 
 Concepts: [Realtime](../concepts/realtime.md)
 
-Base: `/api/pubsub` — REST routes require a JWT (handlers call
-`extract_claims`); the stream route is unauthenticated.
+Base: `/api/pubsub` — REST routes and topic streams require a JWT.
 
 ## Topics
 
@@ -40,18 +39,18 @@ Publish.
 
 **Body** `{"body": "order #123 shipped"}` — `body` required (`400` if empty).
 
-**Response `201`** — the `PubSubMessage`. Broadcasts to every connected SSE
-client and fires `pubsub.message.create`.
+**Response `201`** — the `PubSubMessage`. Broadcasts to authenticated SSE
+clients subscribed to that topic and fires `pubsub.message.create`.
 
 ## `GET /api/pubsub/{name}/stream` — SSE
 
-Unauthenticated server-sent stream. Every published message (any topic) arrives
-as:
+Authenticated server-sent stream scoped to topic `{name}`. The topic must exist
+(`404` otherwise), and messages published to that topic arrive as:
 
 ```text
 data: {"id":"...","topic_id":"...","body":"...","created_at":"..."}
 ```
 
-> The `{name}` path segment is accepted but **not** used for filtering — all
-> pub/sub messages fan out to all connected clients. Filter by `topic_id`
-> client-side.
+> The `{name}` path segment selects the topic. Messages for other topics are not
+> sent on this stream; use `topic_id` in the payload when a client consumes
+> multiple topic streams.

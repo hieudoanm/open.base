@@ -18,7 +18,7 @@ pub async fn handle_logs_create(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<CreateLogRequest>,
-) -> std::result::Result<Json<LogEntry>, AppError> {
+) -> std::result::Result<(StatusCode, Json<LogEntry>), AppError> {
     extract_claims(&headers)?;
 
     if req.message.is_empty() {
@@ -58,7 +58,7 @@ pub async fn handle_logs_create(
         serde_json::to_value(&entry).unwrap_or_default(),
     );
 
-    Ok(Json(entry))
+    Ok((StatusCode::CREATED, Json(entry)))
 }
 
 pub async fn handle_logs_clear(

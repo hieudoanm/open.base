@@ -14,6 +14,9 @@ pub struct Claims {
     pub email: String,
     pub exp: usize,
     pub iat: usize,
+    /// Persistent server-side session id. Empty for legacy access tokens.
+    #[serde(default)]
+    pub session_id: String,
 }
 
 fn jwt_secret() -> String {
@@ -31,6 +34,7 @@ pub fn register_user(conn: &Connection, email: &str, password: &str) -> Result<U
     let id = Uuid::new_v4().to_string().replace('-', "");
     let now = Utc::now().to_rfc3339();
     db::insert_user(conn, &id, email, &hashed)?;
+    db::bootstrap_first_user_admin(conn, &id)?;
     Ok(UserResponse {
         id,
         email: email.to_string(),
@@ -55,22 +59,48 @@ pub fn verify_credentials(conn: &Connection, email: &str, password: &str) -> Res
 
 pub fn login_user(conn: &Connection, email: &str, password: &str) -> Result<LoginResponse> {
     let user = verify_credentials(conn, email, password)?;
-    let token = issue_token(&user.id, &user.email)?;
+    session_login_response(conn, &user)
+}
+
+/// Builds a complete login response: stateless access JWT plus a persistent
+/// refresh session. Session metadata is currently optional and may be empty.
+pub fn session_login_response(conn: &Connection, user: &UserRecord) -> Result<LoginResponse> {
+    session_login_response_with_meta(conn, user, "", "")
+}
+
+pub fn session_login_response_with_meta(
+    conn: &Connection,
+    user: &UserRecord,
+    user_agent: &str,
+    ip: &str,
+) -> Result<LoginResponse> {
+    let (session, refresh_token) = db::create_auth_session(conn, &user.id, user_agent, ip)?;
+    let token = issue_token_for_session(&user.id, &user.email, &session.id)?;
     Ok(LoginResponse {
-        user: user_response(&user),
+        user: user_response(user),
         token,
+        refresh_token: Some(refresh_token),
+        session_id: Some(session.id),
     })
 }
 
 /// Issues a standard user JWT (login response token). Used by login, OTP,
 /// OAuth and impersonation flows.
 pub fn issue_token(user_id: &str, email: &str) -> Result<String> {
-    generate_token(user_id, email).map_err(|e| AppError::Internal(format!("generate token: {e}")))
+    generate_token(user_id, email, "")
+        .map_err(|e| AppError::Internal(format!("generate token: {e}")))
+}
+
+/// Issues an access JWT bound to a persistent server-side session.
+pub fn issue_token_for_session(user_id: &str, email: &str, session_id: &str) -> Result<String> {
+    generate_token(user_id, email, session_id)
+        .map_err(|e| AppError::Internal(format!("generate token: {e}")))
 }
 
 fn generate_token(
     user_id: &str,
     email: &str,
+    session_id: &str,
 ) -> std::result::Result<String, jsonwebtoken::errors::Error> {
     let now = Utc::now().timestamp() as usize;
     let claims = Claims {
@@ -78,6 +108,7 @@ fn generate_token(
         email: email.to_string(),
         exp: now + 72 * 3600,
         iat: now,
+        session_id: session_id.to_string(),
     };
     let key = EncodingKey::from_secret(jwt_secret().as_bytes())?;
     encode(&Header::default(), &claims, &key)

@@ -36,10 +36,40 @@ pub fn app(state: Arc<AppState>) -> Router {
             get(handlers::oauth_callback),
         )
         .route("/api/auth/refresh", post(handlers::refresh_token))
+        .route("/api/auth/logout", post(handlers::post_logout))
+        .route("/api/auth/sessions", get(handlers::list_auth_sessions))
+        .route(
+            "/api/auth/sessions/{id}",
+            delete(handlers::revoke_auth_session),
+        )
         .route("/api/auth/mfa/enable", post(handlers::mfa_enable))
         .route("/api/auth/mfa/confirm", post(handlers::mfa_confirm))
         .route("/api/auth/mfa/disable", post(handlers::mfa_disable))
         .route("/api/auth/mfa/login", post(handlers::mfa_login))
+        .route(
+            "/api/auth/passkeys/register/start",
+            post(crate::passkeys::passkey_register_start),
+        )
+        .route(
+            "/api/auth/passkeys/register/finish",
+            post(crate::passkeys::passkey_register_finish),
+        )
+        .route(
+            "/api/auth/passkeys/login/start",
+            post(crate::passkeys::passkey_login_start),
+        )
+        .route(
+            "/api/auth/passkeys/login/finish",
+            post(crate::passkeys::passkey_login_finish),
+        )
+        .route(
+            "/api/auth/passkeys",
+            get(crate::passkeys::list_user_passkeys),
+        )
+        .route(
+            "/api/auth/passkeys/{id}",
+            delete(crate::passkeys::delete_user_passkey),
+        )
         .route(
             "/api/auth/verify-email",
             post(handlers::request_verification),
@@ -76,6 +106,7 @@ pub fn app(state: Arc<AppState>) -> Router {
             "/api/collections/{name}/records/{id}",
             get(handlers::get_record)
                 .patch(handlers::update_record)
+                .put(handlers::replace_record)
                 .delete(handlers::delete_record),
         )
         .route(
@@ -91,8 +122,21 @@ pub fn app(state: Arc<AppState>) -> Router {
             get(handlers::list_files).post(handlers::upload_file),
         )
         .route(
+            "/api/buckets/{name}/uploads",
+            post(handlers::create_upload_session),
+        )
+        .route(
+            "/api/buckets/{name}/uploads/{id}",
+            get(handlers::get_upload_session)
+                .head(handlers::head_upload_session)
+                .patch(handlers::append_upload_chunk)
+                .delete(handlers::delete_upload_session),
+        )
+        .route(
             "/api/buckets/{name}/files/{id}",
-            get(handlers::download_file).delete(handlers::delete_file),
+            get(handlers::download_file)
+                .head(handlers::head_file)
+                .delete(handlers::delete_file),
         )
         .route(
             "/api/webhooks",
@@ -202,6 +246,18 @@ pub fn app(state: Arc<AppState>) -> Router {
             delete(handlers::delete_function).post(handlers::invoke_function),
         )
         .route(
+            "/api/functions/{name}/async",
+            post(handlers::invoke_function_async),
+        )
+        .route(
+            "/api/functions/{name}/logs",
+            get(handlers::list_function_logs),
+        )
+        .route(
+            "/api/function-invocations/{id}",
+            get(handlers::get_function_invocation),
+        )
+        .route(
             "/api/flags",
             get(handlers::list_flags).post(handlers::upsert_flag),
         )
@@ -230,6 +286,30 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/api/export", get(crate::import_export::handle_export))
         .route("/api/import", post(crate::import_export::handle_import))
         .route(
+            "/api/migrations",
+            get(crate::migrations::list_applied_migrations),
+        )
+        .route(
+            "/api/migrations/export",
+            get(crate::migrations::export_schema_migration),
+        )
+        .route(
+            "/api/migrations/apply",
+            post(crate::migrations::apply_schema_migration),
+        )
+        .route(
+            "/api/types/typescript",
+            get(crate::typegen::typescript_types),
+        )
+        .route(
+            "/api/api-keys",
+            get(crate::api_keys::list_api_keys).post(crate::api_keys::create_api_key),
+        )
+        .route(
+            "/api/api-keys/{id}",
+            delete(crate::api_keys::revoke_api_key),
+        )
+        .route(
             "/api/permissions",
             get(crate::rbac::handle_list_permissions).post(crate::rbac::handle_create_permission),
         )
@@ -247,6 +327,10 @@ pub fn app(state: Arc<AppState>) -> Router {
         )
         .layer(middleware::from_fn_with_state(
             state.clone(),
+            super::validate_auth_session,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
             rate_limit::rate_limit_middleware,
         ))
         .layer(middleware::from_fn(content_type::require_json_content_type))
@@ -254,7 +338,7 @@ pub fn app(state: Arc<AppState>) -> Router {
 
     Router::new()
         .merge(api)
-        .merge(streams::streams())
+        .merge(streams::streams(state.clone()))
         .route("/api/openapi.json", get(handlers::get_openapi_json))
         .route("/api/docs", get(handlers::get_swagger_ui))
         .route("/api/docs/", get(handlers::get_swagger_ui))

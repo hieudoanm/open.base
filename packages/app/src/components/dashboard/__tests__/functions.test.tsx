@@ -21,8 +21,10 @@ describe('FunctionsTab', () => {
   it('creates or updates a function', async () => {
     render(<FunctionsTab />);
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(stub.raw.functions.upsert).toHaveBeenCalled());
-    expect(stub.raw.functions.upsert.mock.calls[0][0]).toBe('hello');
+    await waitFor(() =>
+      expect(stub.raw.functions.upsertWithOptions).toHaveBeenCalled()
+    );
+    expect(stub.raw.functions.upsertWithOptions.mock.calls[0][0]).toBe('hello');
   });
 
   it('invokes a function with JSON input', async () => {

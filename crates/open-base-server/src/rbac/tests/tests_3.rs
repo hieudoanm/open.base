@@ -2,7 +2,8 @@ use super::*;
 
 #[tokio::test]
 async fn test_handle_delete_permission_not_found() {
-    let (app, _state) = test_rbac_app().await;
+    let (app, state) = test_rbac_app().await;
+    seed_admin_actor_and_target_user(&state).await;
     let token = test_token();
     let (status, value) = request_with_auth(
         &app,
@@ -90,7 +91,8 @@ async fn test_handle_permissions_requires_auth() {
 
 #[tokio::test]
 async fn test_handle_create_permission_duplicate() {
-    let (app, _state) = test_rbac_app().await;
+    let (app, state) = test_rbac_app().await;
+    seed_admin_actor_and_target_user(&state).await;
     let token = test_token();
     let body = serde_json::json!({"user_id": "user1", "collection": "docs", "role": "viewer"});
     let (status, _) = request_with_auth(
@@ -110,5 +112,5 @@ async fn test_handle_create_permission_duplicate() {
         Some(body),
     )
     .await;
-    assert_eq!(status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(status, axum::http::StatusCode::CONFLICT);
 }

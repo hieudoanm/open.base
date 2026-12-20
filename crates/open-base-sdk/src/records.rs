@@ -123,10 +123,22 @@ impl CollectionClient {
             .await
     }
 
-    /// Replaces the record's `data` document (send the complete desired object).
+    /// Partially updates the record's top-level `data` document using PATCH
+    /// merge semantics. Nested objects are replaced as values; absent
+    /// top-level fields are preserved.
     pub async fn update(&self, id: &str, data: Value) -> Result<RecordData> {
         self.http
             .patch(
+                &format!("{}/{}", records_path(&self.name), url_encode(id)),
+                json_body(json!({ "data": data })),
+            )
+            .await
+    }
+
+    /// Replaces the record's complete `data` document using PUT semantics.
+    pub async fn replace(&self, id: &str, data: Value) -> Result<RecordData> {
+        self.http
+            .put(
                 &format!("{}/{}", records_path(&self.name), url_encode(id)),
                 json_body(json!({ "data": data })),
             )

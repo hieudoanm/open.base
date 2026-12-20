@@ -78,8 +78,8 @@ impl RealtimeClient {
         }
         self.shared.closed.store(false, Ordering::SeqCst);
         let shared = Arc::clone(&self.shared);
-        let url = self.http.ws_url();
-        tokio::spawn(async move { run_loop(shared, url).await });
+        let http = self.http.clone();
+        tokio::spawn(async move { run_loop(shared, http).await });
         // Wait for the open event (or give up quietly — sends queue anyway).
         for _ in 0..100 {
             if self.connected() {
@@ -186,6 +186,16 @@ impl RealtimeClient {
         Ok(())
     }
 
+    /// Broadcasts arbitrary JSON to members of a presence channel. Channels
+    /// prefixed with `private:` require an authenticated socket server-side.
+    pub async fn broadcast(&self, channel: &str, data: Value) -> Result<()> {
+        self.connect().await?;
+        self.send_text(
+            json!({ "action": "broadcast", "channel": channel, "data": data }).to_string(),
+        );
+        Ok(())
+    }
+
     /// Raw frame listener for frames not covered by subscribe/presence.
     /// Returns nothing — the handler lives until [`close`](Self::close).
     pub fn on_message(&self, handler: impl Fn(RealtimeEvent) + Send + Sync + 'static) {
@@ -212,9 +222,10 @@ impl RealtimeClient {
     }
 }
 
-async fn run_loop(shared: Arc<Shared>, url: String) {
+async fn run_loop(shared: Arc<Shared>, http: HttpClient) {
     let mut step = 0u32;
     while !shared.closed.load(Ordering::SeqCst) {
+        let url = http.ws_url();
         if let Ok((ws, _)) = tokio_tungstenite::connect_async(&url).await {
             if let Ok(mut s) = shared.backoff_step.lock() {
                 *s = 0;
@@ -226,6 +237,9 @@ async fn run_loop(shared: Arc<Shared>, url: String) {
                 *slot = Some(tx);
             }
             shared.connected.store(true, Ordering::SeqCst);
+            if let Some(token) = http.auth_token() {
+                send_frame(&shared, json!({ "action": "auth", "token": token }));
+            }
             shared.ready.notify_waiters();
             resubscribe_all(&shared);
 

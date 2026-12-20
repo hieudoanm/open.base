@@ -20,8 +20,8 @@ Get a token from `POST /api/auth/login` or `/api/auth/register`. See
 ## Content types
 
 - Requests that mutate data must send `Content-Type: application/json` (enforced
-  by middleware) — **except** multipart uploads (`/files` endpoints) and the SSE
-  streams.
+  by middleware) — **except** multipart uploads (`/files` endpoints), raw upload
+  chunks and SSE streams (which are GET requests without JSON bodies).
 - Responses are `application/json` except file downloads and `/api/backup`
   (SQLite bytes) and `/api/docs` (HTML).
 

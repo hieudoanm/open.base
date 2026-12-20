@@ -176,9 +176,5 @@ pub async fn impersonate_user(
     }
     let user =
         db::get_user(&conn, &id)?.ok_or_else(|| AppError::NotFound("user not found".into()))?;
-    let token = crate::auth::issue_token(&user.id, &user.email)?;
-    Ok(Json(open_base_core::models::LoginResponse {
-        user: crate::auth::user_response(&user),
-        token,
-    }))
+    Ok(Json(crate::auth::session_login_response(&conn, &user)?))
 }

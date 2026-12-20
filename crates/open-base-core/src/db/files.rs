@@ -1,7 +1,42 @@
 use chrono::Utc;
 use rusqlite::{Connection, params};
+use serde_json::Value;
 
 use crate::models::*;
+
+const FILE_COLS: &str =
+    "id, bucket, filename, mime_type, size, path, metadata, created_at, updated_at";
+
+fn normalize_path(path: &str) -> String {
+    let mut p = if path.trim().is_empty() {
+        "/"
+    } else {
+        path.trim()
+    }
+    .to_string();
+    if !p.starts_with('/') {
+        p.insert(0, '/');
+    }
+    if !p.ends_with('/') {
+        p.push('/');
+    }
+    if p.contains("..") { "/".into() } else { p }
+}
+
+fn row_to_file(row: &rusqlite::Row) -> rusqlite::Result<FileRecord> {
+    let metadata_raw: String = row.get(6)?;
+    Ok(FileRecord {
+        id: row.get(0)?,
+        bucket: row.get(1)?,
+        filename: row.get(2)?,
+        mime_type: row.get(3)?,
+        size: row.get(4)?,
+        path: row.get(5)?,
+        metadata: serde_json::from_str(&metadata_raw).unwrap_or_else(|_| serde_json::json!({})),
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+    })
+}
 
 pub fn insert_bucket(conn: &Connection, name: &str, is_public: bool) -> Result<Bucket> {
     let now = Utc::now().to_rfc3339();
@@ -77,20 +112,10 @@ pub fn delete_bucket(conn: &Connection, name: &str) -> Result<Vec<FileRecord>> {
 
 fn list_files_all(conn: &Connection, bucket: &str) -> Result<Vec<FileRecord>> {
     let mut stmt = conn
-        .prepare("SELECT id, bucket, filename, mime_type, size, created_at, updated_at FROM _files WHERE bucket = ?1")
+        .prepare(&format!("SELECT {FILE_COLS} FROM _files WHERE bucket = ?1"))
         .map_err(|e| AppError::Internal(e.to_string()))?;
     let rows = stmt
-        .query_map(params![bucket], |row| {
-            Ok(FileRecord {
-                id: row.get(0)?,
-                bucket: row.get(1)?,
-                filename: row.get(2)?,
-                mime_type: row.get(3)?,
-                size: row.get(4)?,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
-            })
-        })
+        .query_map(params![bucket], row_to_file)
         .map_err(|e| AppError::Internal(e.to_string()))?;
     let mut files = Vec::new();
     for row in rows {
@@ -107,10 +132,34 @@ pub fn insert_file(
     mime_type: &str,
     size: i64,
 ) -> Result<FileRecord> {
+    insert_file_with_meta(
+        conn,
+        bucket,
+        id,
+        filename,
+        mime_type,
+        size,
+        "/",
+        &Value::Null,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn insert_file_with_meta(
+    conn: &Connection,
+    bucket: &str,
+    id: &str,
+    filename: &str,
+    mime_type: &str,
+    size: i64,
+    path: &str,
+    metadata: &Value,
+) -> Result<FileRecord> {
     let now = Utc::now().to_rfc3339();
+    let path = normalize_path(path);
     conn.execute(
-        "INSERT INTO _files (id, bucket, filename, mime_type, size, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![id, bucket, filename, mime_type, size, now, now],
+        "INSERT INTO _files (id, bucket, filename, mime_type, size, path, metadata, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![id, bucket, filename, mime_type, size, path, metadata.to_string(), now, now],
     )
     .map_err(|e| AppError::Internal(format!("insert file: {e}")))?;
     Ok(FileRecord {
@@ -119,6 +168,8 @@ pub fn insert_file(
         filename: filename.to_string(),
         mime_type: mime_type.to_string(),
         size,
+        path,
+        metadata: metadata.clone(),
         created_at: now.clone(),
         updated_at: now,
     })
@@ -126,20 +177,10 @@ pub fn insert_file(
 
 pub fn get_file(conn: &Connection, id: &str) -> Result<Option<FileRecord>> {
     let mut stmt = conn
-        .prepare("SELECT id, bucket, filename, mime_type, size, created_at, updated_at FROM _files WHERE id = ?1")
+        .prepare(&format!("SELECT {FILE_COLS} FROM _files WHERE id = ?1"))
         .map_err(|e| AppError::Internal(e.to_string()))?;
     let mut rows = stmt
-        .query_map(params![id], |row| {
-            Ok(FileRecord {
-                id: row.get(0)?,
-                bucket: row.get(1)?,
-                filename: row.get(2)?,
-                mime_type: row.get(3)?,
-                size: row.get(4)?,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
-            })
-        })
+        .query_map(params![id], row_to_file)
         .map_err(|e| AppError::Internal(e.to_string()))?;
     match rows.next() {
         Some(Ok(f)) => Ok(Some(f)),
@@ -149,9 +190,28 @@ pub fn get_file(conn: &Connection, id: &str) -> Result<Option<FileRecord>> {
 }
 
 pub fn list_files(conn: &Connection, bucket: &str, page: i64, per_page: i64) -> Result<FilesPage> {
+    list_files_filtered(conn, bucket, page, per_page, "")
+}
+
+/// Lists files optionally constrained to one logical path prefix.
+pub fn list_files_filtered(
+    conn: &Connection,
+    bucket: &str,
+    page: i64,
+    per_page: i64,
+    path: &str,
+) -> Result<FilesPage> {
+    let path_filter = if path.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            " AND path LIKE '{}%'",
+            normalize_path(path).replace('\'', "''")
+        )
+    };
     let total: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM _files WHERE bucket = ?1",
+            &format!("SELECT COUNT(*) FROM _files WHERE bucket = ?1{path_filter}"),
             params![bucket],
             |row| row.get(0),
         )
@@ -159,32 +219,18 @@ pub fn list_files(conn: &Connection, bucket: &str, page: i64, per_page: i64) -> 
 
     let total_pages = std::cmp::max(1, (total + per_page - 1) / per_page);
     let offset = (page - 1) * per_page;
-
     let mut stmt = conn
-        .prepare(
-            "SELECT id, bucket, filename, mime_type, size, created_at, updated_at FROM _files WHERE bucket = ?1 ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
-        )
+        .prepare(&format!(
+            "SELECT {FILE_COLS} FROM _files WHERE bucket = ?1{path_filter} ORDER BY created_at DESC LIMIT ?2 OFFSET ?3"
+        ))
         .map_err(|e| AppError::Internal(e.to_string()))?;
-
     let rows = stmt
-        .query_map(params![bucket, per_page, offset], |row| {
-            Ok(FileRecord {
-                id: row.get(0)?,
-                bucket: row.get(1)?,
-                filename: row.get(2)?,
-                mime_type: row.get(3)?,
-                size: row.get(4)?,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
-            })
-        })
+        .query_map(params![bucket, per_page, offset], row_to_file)
         .map_err(|e| AppError::Internal(e.to_string()))?;
-
     let mut files = Vec::new();
     for row in rows {
         files.push(row.map_err(|e| AppError::Internal(e.to_string()))?);
     }
-
     Ok(FilesPage {
         files,
         total,

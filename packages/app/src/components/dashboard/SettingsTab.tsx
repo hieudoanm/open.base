@@ -1,5 +1,6 @@
 'use client';
 
+import type { ApiKey, CreatedApiKey, MigrationRecord } from '@open-base/sdk';
 import { useCallback, useEffect, useState } from 'react';
 import {
   apiDelete,
@@ -10,7 +11,8 @@ import {
   errorMessage,
 } from '@/lib/api';
 import type { TransferSummary } from '@/lib/admin-types';
-import { Empty, ErrorAlert, Field, JsonPreview, Panel } from './ui';
+import { getOpenBase } from '@/lib/open-base';
+import { CopyButton, Empty, ErrorAlert, Field, JsonPreview, Panel } from './ui';
 
 const DBML_EXAMPLE = `Table users {
   id integer [pk]
@@ -34,11 +36,33 @@ export default function SettingsTab() {
   const [backupPath, setBackupPath] = useState('');
   const [dbml, setDbml] = useState(DBML_EXAMPLE);
   const [diagram, setDiagram] = useState<unknown>();
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
+  const [apiKeyName, setApiKeyName] = useState('automation');
+  const [apiKeyScopes, setApiKeyScopes] = useState(
+    'records:read,records:write'
+  );
+  const [createdApiKey, setCreatedApiKey] = useState<CreatedApiKey | null>(
+    null
+  );
+  const [migrations, setMigrations] = useState<MigrationRecord[]>([]);
+  const [migrationJson, setMigrationJson] = useState('');
+  const [migrationResult, setMigrationResult] = useState<unknown>();
+  const [typescript, setTypescript] = useState('');
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
       setSettings(await apiGet<Record<string, unknown>>('/api/settings'));
+      setApiKeys(
+        await getOpenBase()
+          .apiKeys.list()
+          .catch(() => [])
+      );
+      setMigrations(
+        await getOpenBase()
+          .admin.migrations()
+          .catch(() => [])
+      );
       setError('');
     } catch (e) {
       setError(errorMessage(e));
@@ -104,6 +128,69 @@ export default function SettingsTab() {
         parsed
       );
       setSummary(res);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function createApiKey() {
+    try {
+      const scopes = apiKeyScopes
+        .split(',')
+        .map((scope) => scope.trim())
+        .filter(Boolean);
+      const created = await getOpenBase().apiKeys.create({
+        name: apiKeyName,
+        scopes,
+      });
+      setCreatedApiKey(created);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function revokeApiKey(id: string) {
+    try {
+      await getOpenBase().apiKeys.revoke(id);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function exportMigration() {
+    try {
+      const migration = await getOpenBase().admin.exportMigration();
+      const text = JSON.stringify(migration, null, 2);
+      setMigrationJson(text);
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `open-base-migration-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function applyMigration() {
+    try {
+      setMigrationResult(
+        await getOpenBase().admin.applyMigration(JSON.parse(migrationJson))
+      );
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function generateTypescript() {
+    try {
+      const generated = await getOpenBase().admin.typescriptTypes();
+      setTypescript(generated.typescript);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -189,8 +276,12 @@ export default function SettingsTab() {
             Useful keys include <code>app_url</code>, <code>smtp_host</code>,{' '}
             <code>smtp_port</code>, <code>smtp_user</code>,{' '}
             <code>smtp_pass</code>, <code>backup_schedule</code>,{' '}
-            <code>backup_dir</code>, <code>backup_keep</code>, and OAuth
-            provider settings.
+            <code>backup_dir</code>, <code>backup_keep</code>,{' '}
+            <code>webauthn_rp_id</code>, <code>webauthn_rp_origin</code>, and
+            OAuth/OIDC provider settings. Generic OIDC uses{' '}
+            <code>oidc_&lt;name&gt;_issuer</code>,{' '}
+            <code>oidc_&lt;name&gt;_client_id</code> and{' '}
+            <code>oidc_&lt;name&gt;_client_secret</code>.
           </p>
         </Panel>
 
@@ -283,6 +374,116 @@ export default function SettingsTab() {
             spellCheck={false}
           />
           {diagram !== undefined && <JsonPreview value={diagram} />}
+        </Panel>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Panel
+          title="Scoped API keys"
+          actions={
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={!apiKeyName.trim()}
+              onClick={() => void createApiKey()}>
+              Create
+            </button>
+          }>
+          <Field label="Name">
+            <input
+              className="input input-sm border-base-300"
+              value={apiKeyName}
+              onChange={(e) => setApiKeyName(e.target.value)}
+            />
+          </Field>
+          <Field label="Scopes">
+            <input
+              className="input input-sm border-base-300 font-mono"
+              value={apiKeyScopes}
+              onChange={(e) => setApiKeyScopes(e.target.value)}
+              placeholder="records:read,files:read"
+            />
+          </Field>
+          {createdApiKey && (
+            <div className="alert alert-success flex items-center justify-between gap-2 py-2 text-xs">
+              <code className="truncate">{createdApiKey.plaintext}</code>
+              <CopyButton text={createdApiKey.plaintext} label="copy once" />
+            </div>
+          )}
+          <div className="flex max-h-44 flex-col gap-2 overflow-y-auto">
+            {apiKeys.map((apiKey) => (
+              <div
+                key={apiKey.id}
+                className="border-base-300 flex items-center gap-2 rounded border p-2 text-xs">
+                <span className="flex-1 truncate">{apiKey.name}</span>
+                <code>{apiKey.prefix}</code>
+                <span className="badge badge-xs badge-outline">
+                  {apiKey.scopes.length || 'full'}
+                </span>
+                <button
+                  className="btn btn-ghost btn-xs text-error"
+                  onClick={() => void revokeApiKey(apiKey.id)}>
+                  revoke
+                </button>
+              </div>
+            ))}
+            {apiKeys.length === 0 && <Empty>No machine keys.</Empty>}
+          </div>
+        </Panel>
+
+        <Panel
+          title="Schema migrations"
+          actions={
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => void exportMigration()}>
+              Export
+            </button>
+          }>
+          <Field label="Migration JSON">
+            <textarea
+              className="textarea border-base-300 h-36 font-mono text-xs"
+              value={migrationJson}
+              onChange={(e) => setMigrationJson(e.target.value)}
+            />
+          </Field>
+          <div className="flex gap-2">
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={!migrationJson.trim()}
+              onClick={() => void applyMigration()}>
+              Apply / seed
+            </button>
+          </div>
+          {migrationResult !== undefined && (
+            <JsonPreview value={migrationResult} />
+          )}
+          <p className="text-base-content/60 text-xs">
+            Applied: {migrations.length}. Existing seed IDs are skipped, so
+            migration application is repeatable.
+          </p>
+        </Panel>
+
+        <Panel
+          title="TypeScript typegen"
+          actions={
+            <div className="flex gap-2">
+              {typescript && (
+                <CopyButton text={typescript} label="copy types" />
+              )}
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => void generateTypescript()}>
+                Generate
+              </button>
+            </div>
+          }>
+          {typescript ? (
+            <pre className="bg-base-200 max-h-72 overflow-auto rounded p-3 font-mono text-xs">
+              {typescript}
+            </pre>
+          ) : (
+            <Empty>Generate interfaces from collection schemas.</Empty>
+          )}
         </Panel>
       </div>
       <ErrorAlert error={error} />

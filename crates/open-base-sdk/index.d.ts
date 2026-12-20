@@ -52,6 +52,21 @@ export interface User {
 export interface LoginResponse {
   user: User;
   token: string;
+  refresh_token?: string;
+  session_id?: string;
+}
+
+/** A persistent server-side auth session. */
+export interface AuthSession {
+  id: string;
+  user_id: string;
+  user_agent?: string;
+  ip?: string;
+  created_at: string;
+  updated_at: string;
+  last_used_at?: string;
+  expires_at: string;
+  revoked_at?: string;
 }
 
 /** `POST /api/auth/login` returns this union: full session or an MFA challenge. */
@@ -124,6 +139,30 @@ export interface FileRecord {
   filename: string;
   mime_type: string;
   size: number;
+  /** Logical folder prefix such as `/avatars/`. */
+  path: string;
+  metadata: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UploadOptions {
+  path?: string;
+  metadata?: unknown;
+}
+
+export interface UploadSession {
+  id: string;
+  user_id: string;
+  bucket: string;
+  filename: string;
+  mime_type: string;
+  total_size: number;
+  offset: number;
+  path: string;
+  metadata: unknown;
+  status: 'uploading' | 'complete' | string;
+  file_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -157,8 +196,87 @@ export interface FileToken {
 export interface EdgeFunction {
   name: string;
   code: string;
+  invocation_policy: 'public' | 'authenticated' | 'admin' | string;
+  timeout_ms: number;
+  allow_fetch: boolean;
+  allow_write: boolean;
+  allow_secrets: boolean;
+  fetch_hosts: string;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface FunctionOptions {
+  invocationPolicy?: 'public' | 'authenticated' | 'admin' | string;
+  timeoutMs?: number;
+  allowFetch?: boolean;
+  allowWrite?: boolean;
+  allowSecrets?: boolean;
+  fetchHosts?: string;
+}
+
+export interface FunctionLog {
+  id: string;
+  function_name: string;
+  status: 'running' | 'success' | 'error' | string;
+  input?: string;
+  result?: string;
+  error?: string;
+  duration_ms?: number;
+  user_id?: string;
+  created_at: string;
+}
+
+/** Server WebAuthn challenge; browser callers convert base64url binary fields. */
+export interface PasskeyChallenge {
+  challenge_id: string;
+  public_key: Record<string, unknown>;
+}
+
+export interface PasskeyRecord {
+  id: string;
+  user_id: string;
+  name: string;
+  credential_id: string;
+  created_at: string;
+  updated_at: string;
+  last_used_at?: string;
+}
+
+export interface ApiKey {
+  id: string;
+  user_id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  expires_at?: string;
+  revoked_at?: string;
+  last_used_at?: string;
+  created_at: string;
+}
+
+export interface CreatedApiKey extends ApiKey {
+  plaintext: string;
+}
+
+export interface MigrationRecord {
+  id: string;
+  name?: string;
+  version?: number;
+  hash?: string;
+  applied_at: string;
+}
+
+export interface MigrationSummary {
+  collections_created: number;
+  collections_updated: number;
+  seed_records: number;
+  migration_id: string;
+  already_applied: boolean;
+}
+
+export interface TypeScriptTypes {
+  typescript: string;
 }
 
 // ---- Feature flags ----
@@ -257,6 +375,8 @@ export declare class OpenBase {
   /** `new OpenBase({ url, token? })` or `new OpenBase("http://…")`. */
   constructor(opts: ClientOptions | string);
   readonly auth: AuthJs;
+  readonly apiKeys: ApiKeysJs;
+  readonly admin: AdminJs;
   readonly collections: CollectionsJs;
   readonly files: FilesJs;
   readonly flags: FlagsJs;
@@ -274,6 +394,10 @@ export declare class HttpJs {
   setToken(token?: string | null): void;
   /** Current bearer token, or `undefined`. */
   readonly authToken: string | undefined;
+  /** Sets the persistent-session refresh token. */
+  setRefreshToken(token?: string | null): void;
+  /** Current persistent-session refresh token, or `undefined`. */
+  readonly refreshToken: string | undefined;
   /** Base URL the client was configured with. */
   readonly baseUrl: string;
   /** Sends an authenticated JSON request to any `/api/*` endpoint. */
@@ -315,6 +439,39 @@ export declare class AuthJs {
   authWithOtp(email: string, otp: string): Promise<LoginResponse>;
   signInAnonymously(): Promise<LoginResponse>;
   oauthUrl(provider: string): string;
+  sessions(): Promise<AuthSession[]>;
+  revokeSession(id: string): Promise<void>;
+  logoutSession(): Promise<void>;
+  passkeyRegisterStart(): Promise<PasskeyChallenge>;
+  passkeyRegisterFinish(opts: {
+    challengeId: string;
+    credential: unknown;
+    name?: string;
+  }): Promise<PasskeyRecord>;
+  passkeys(): Promise<PasskeyRecord[]>;
+  deletePasskey(id: string): Promise<void>;
+  passkeyLoginStart(email?: string): Promise<PasskeyChallenge>;
+  passkeyLoginFinish(opts: {
+    challengeId: string;
+    credential: unknown;
+  }): Promise<LoginResponse>;
+}
+
+export declare class ApiKeysJs {
+  list(): Promise<ApiKey[]>;
+  create(opts: {
+    name: string;
+    scopes?: string[];
+    expiresInDays?: number;
+  }): Promise<CreatedApiKey>;
+  revoke(id: string): Promise<void>;
+}
+
+export declare class AdminJs {
+  migrations(): Promise<MigrationRecord[]>;
+  exportMigration(): Promise<unknown>;
+  applyMigration(migration: unknown): Promise<MigrationSummary>;
+  typescriptTypes(): Promise<TypeScriptTypes>;
 }
 
 export declare class CollectionJs {
@@ -322,7 +479,10 @@ export declare class CollectionJs {
   listAll(opts?: ListOptions, maxPages?: number): Promise<RecordData[]>;
   get(id: string): Promise<RecordData>;
   create(data: Record<string, unknown>, id?: string): Promise<RecordData>;
+  /** Partially merges fields (`PATCH`). */
   update(id: string, data: Record<string, unknown>): Promise<RecordData>;
+  /** Replaces the complete data document (`PUT`). */
+  replace(id: string, data: Record<string, unknown>): Promise<RecordData>;
   delete(id: string): Promise<void>;
 }
 
@@ -364,6 +524,42 @@ export declare class FilesJs {
     data: Uint8Array,
     contentType?: string
   ): Promise<FileRecord>;
+  uploadBytesWithOptions(
+    bucket: string,
+    filename: string,
+    data: Uint8Array,
+    contentType?: string,
+    opts?: UploadOptions
+  ): Promise<FileRecord>;
+  createUploadSession(
+    bucket: string,
+    filename: string,
+    totalSize: number,
+    contentType?: string,
+    opts?: UploadOptions
+  ): Promise<UploadSession>;
+  appendUploadChunk(
+    bucket: string,
+    id: string,
+    data: Uint8Array,
+    offset: number
+  ): Promise<UploadSession>;
+  resumableUploadBytes(
+    bucket: string,
+    filename: string,
+    data: Uint8Array,
+    contentType?: string,
+    chunkSize?: number,
+    opts?: UploadOptions
+  ): Promise<UploadSession>;
+  getUploadSession(bucket: string, id: string): Promise<UploadSession>;
+  deleteUploadSession(bucket: string, id: string): Promise<void>;
+  listFilesInPath(
+    bucket: string,
+    path: string,
+    page?: number,
+    perPage?: number
+  ): Promise<FilesPage>;
   downloadUrl(bucket: string, fileId: string, token?: string): string;
   download(bucket: string, fileId: string, token?: string): Promise<Uint8Array>;
   fileToken(
@@ -389,8 +585,16 @@ export declare class FlagsJs {
 export declare class FunctionsJs {
   list(): Promise<EdgeFunction[]>;
   upsert(name: string, code: string): Promise<EdgeFunction>;
+  upsertWithOptions(
+    name: string,
+    code: string,
+    opts?: FunctionOptions
+  ): Promise<EdgeFunction>;
   remove(name: string): Promise<void>;
   invoke(name: string, input?: unknown): Promise<unknown>;
+  invokeAsync(name: string, input?: unknown): Promise<string>;
+  invocation(id: string): Promise<FunctionLog>;
+  logs(name: string): Promise<FunctionLog[]>;
 }
 
 export declare class RealtimeJs {
@@ -400,6 +604,7 @@ export declare class RealtimeJs {
   unsubscribe(collection: string): Promise<void>;
   presenceJoin(channel: string, opts?: { state?: unknown }): Promise<void>;
   presenceUpdate(channel: string, state: unknown): Promise<void>;
+  broadcast(channel: string, data: unknown): Promise<void>;
   presenceLeave(channel: string): Promise<void>;
   /** Registers a listener for every realtime frame; returns unsubscribe. */
   onMessage(cb: (event: RealtimeEvent) => void): () => void;

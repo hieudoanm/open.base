@@ -123,9 +123,9 @@ async fn test_impersonate() {
 async fn test_oauth_endpoints() {
     let svr = Svr::start().await;
 
-    // unknown provider → 404
+    // valid custom OIDC provider name without configuration → 400
     let r = svr.get("/api/auth/oauth/gitbucket").await;
-    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 
     // known providers without client config → 400
     for p in ["google", "github", "gitlab", "discord"] {

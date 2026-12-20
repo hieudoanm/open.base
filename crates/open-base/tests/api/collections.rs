@@ -9,7 +9,7 @@ async fn test_crud_collections_and_records() {
     let r = svr
         .post_auth("/api/collections", &token, json!({"name": "articles"}))
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     assert_eq!(r.json::<Value>().await.unwrap()["name"], "articles");
 
     // List collections
@@ -42,7 +42,7 @@ async fn test_crud_collections_and_records() {
             json!({"data": {"title": "Hello", "views": 42}}),
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     let rec = r.json::<Value>().await.unwrap();
     let rec_id = rec["id"].as_str().unwrap().to_string();
     assert_eq!(rec["data"]["title"], "Hello");

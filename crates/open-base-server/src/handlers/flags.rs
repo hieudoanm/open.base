@@ -76,7 +76,8 @@ pub async fn upsert_flag(
     }
     let conn = conn(&state).await?;
     let flag = db::upsert_flag(&conn, &req)?;
-    broadcast_flag(&state, "upsert", &flag).await;
+    let subscribers = websocket::subscription_snapshot(&state.ws_hub, "_flags").await;
+    broadcast_flag(&subscribers, &conn, "upsert", &flag);
     Ok(Json(flag))
 }
 
@@ -90,7 +91,8 @@ pub async fn patch_flag(
     rbac::require_role_pub(&state, &headers, "*", "admin").await?;
     let conn = conn(&state).await?;
     let flag = db::patch_flag(&conn, &name, &req)?;
-    broadcast_flag(&state, "update", &flag).await;
+    let subscribers = websocket::subscription_snapshot(&state.ws_hub, "_flags").await;
+    broadcast_flag(&subscribers, &conn, "update", &flag);
     Ok(Json(flag))
 }
 
@@ -106,7 +108,8 @@ pub async fn delete_flag(
         return Err(AppError::NotFound("flag not found".into()));
     }
     let record = json!({ "name": name });
-    let _ = websocket::broadcast_record(&state.ws_hub, "_flags", "delete", &record).await;
+    let subscribers = websocket::subscription_snapshot(&state.ws_hub, "_flags").await;
+    let _ = websocket::broadcast_record(&subscribers, &conn, "_flags", "delete", &record);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -137,8 +140,13 @@ pub async fn evaluate_flags(
 }
 
 /// Emits a `_flags` record-change event so WS subscribers refresh flag state.
-async fn broadcast_flag(state: &AppState, action: &str, flag: &Flag) {
+fn broadcast_flag(
+    subscribers: &[websocket::SubscriberSnapshot],
+    conn: &rusqlite::Connection,
+    action: &str,
+    flag: &Flag,
+) {
     if let Ok(record) = serde_json::to_value(flag) {
-        let _ = websocket::broadcast_record(&state.ws_hub, "_flags", action, &record).await;
+        let _ = websocket::broadcast_record(subscribers, conn, "_flags", action, &record);
     }
 }

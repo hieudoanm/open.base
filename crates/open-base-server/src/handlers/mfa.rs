@@ -145,9 +145,5 @@ pub async fn mfa_login(
     if !check_code(&user.mfa_secret, &user.email, &req.code) {
         return Err(AppError::Unauthorized("invalid mfa code".into()));
     }
-    let token = auth::issue_token(&user.id, &user.email)?;
-    Ok(Json(open_base_core::models::LoginResponse {
-        user: auth::user_response(&user),
-        token,
-    }))
+    Ok(Json(auth::session_login_response(&conn, &user)?))
 }

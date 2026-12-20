@@ -18,7 +18,7 @@ pub async fn create_bucket(
     headers: HeaderMap,
     State(state): State<std::sync::Arc<AppState>>,
     Json(req): Json<CreateBucketRequest>,
-) -> std::result::Result<Json<Bucket>, AppError> {
+) -> std::result::Result<(StatusCode, Json<Bucket>), AppError> {
     extract_claims(&headers)?;
     if req.name.is_empty() {
         return Err(AppError::BadRequest("name is required".into()));
@@ -37,7 +37,7 @@ pub async fn create_bucket(
         webhook::EVENT_BUCKET_CREATE,
         webhook::webhook_bucket_data(&bucket),
     );
-    Ok(Json(bucket))
+    Ok((StatusCode::CREATED, Json(bucket)))
 }
 
 pub async fn get_bucket(

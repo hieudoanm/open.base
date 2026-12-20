@@ -48,7 +48,7 @@ async fn test_webhook_no_delivery_on_inactive() {
         "events": ["record.create"]
     });
     let (status, value) = request(&app, "POST", "/api/webhooks", Some(&token), Some(wh_body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let hook_id = value["id"].as_str().unwrap_or("").to_string();
 
     let body = serde_json::json!({"is_active": false});
@@ -64,7 +64,7 @@ async fn test_webhook_no_delivery_on_inactive() {
 
     let body = serde_json::json!({"name": "inact_test"});
     let (status, _) = request(&app, "POST", "/api/collections", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let body = serde_json::json!({"data": {"x": 1}});
     let (status, _) = request(
@@ -75,7 +75,7 @@ async fn test_webhook_no_delivery_on_inactive() {
         Some(body),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert_eq!(
@@ -179,7 +179,7 @@ async fn test_notification_get() {
     let body = serde_json::json!({"title": "Get Me", "body": "Find me", "type": "info"});
     let (status, value) =
         request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let id = value["id"].as_str().unwrap_or("").to_string();
 
     let (status, value) = get_json(&app, &format!("/api/notifications/{id}"), Some(&token)).await;

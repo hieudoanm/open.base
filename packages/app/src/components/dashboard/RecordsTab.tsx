@@ -78,7 +78,7 @@ export default function RecordsTab() {
     setError('');
     try {
       if (editing) {
-        await getOpenBase().collection(name).update(editing.id, data);
+        await getOpenBase().collection(name).replace(editing.id, data);
         setEditing(null);
       } else {
         await getOpenBase().collection(name).create(data);

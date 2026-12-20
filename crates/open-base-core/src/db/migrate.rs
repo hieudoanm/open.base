@@ -196,6 +196,88 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
             status      TEXT NOT NULL DEFAULT '',
             output      TEXT NOT NULL DEFAULT '',
             error       TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS _auth_sessions (
+            id                 TEXT PRIMARY KEY,
+            user_id            TEXT NOT NULL,
+            refresh_token_hash TEXT NOT NULL,
+            user_agent         TEXT NOT NULL DEFAULT '',
+            ip                 TEXT NOT NULL DEFAULT '',
+            created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at         TEXT NOT NULL DEFAULT (datetime('now')),
+            last_used_at       TEXT NOT NULL DEFAULT '',
+            expires_at         TEXT NOT NULL,
+            revoked_at         TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON _auth_sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_refresh_hash ON _auth_sessions(refresh_token_hash);
+        CREATE TABLE IF NOT EXISTS _migrations (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL DEFAULT '',
+            version    INTEGER NOT NULL DEFAULT 1,
+            hash       TEXT NOT NULL,
+            payload    TEXT NOT NULL DEFAULT '{}',
+            applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_migrations_hash ON _migrations(hash);
+        CREATE TABLE IF NOT EXISTS _function_logs (
+            id            TEXT PRIMARY KEY,
+            function_name TEXT NOT NULL,
+            status        TEXT NOT NULL,
+            input         TEXT NOT NULL DEFAULT '',
+            result        TEXT NOT NULL DEFAULT '',
+            error         TEXT NOT NULL DEFAULT '',
+            duration_ms   INTEGER NOT NULL DEFAULT 0,
+            user_id       TEXT NOT NULL DEFAULT '',
+            created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_function_logs_name ON _function_logs(function_name, created_at);
+        CREATE TABLE IF NOT EXISTS _api_keys (
+            id           TEXT PRIMARY KEY,
+            user_id      TEXT NOT NULL,
+            name         TEXT NOT NULL,
+            prefix       TEXT NOT NULL,
+            key_hash     TEXT UNIQUE NOT NULL,
+            scopes       TEXT NOT NULL DEFAULT '[]',
+            expires_at   TEXT,
+            revoked_at   TEXT,
+            last_used_at TEXT,
+            created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_api_keys_user ON _api_keys(user_id);
+        CREATE TABLE IF NOT EXISTS _passkeys (
+            id            TEXT PRIMARY KEY,
+            user_id       TEXT NOT NULL,
+            name          TEXT NOT NULL DEFAULT '',
+            credential_id TEXT UNIQUE NOT NULL,
+            credential    TEXT NOT NULL,
+            created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at    TEXT NOT NULL DEFAULT (datetime('now')),
+            last_used_at  TEXT
+        );
+        CREATE TABLE IF NOT EXISTS _passkey_challenges (
+            id         TEXT PRIMARY KEY,
+            user_id    TEXT NOT NULL DEFAULT '',
+            kind       TEXT NOT NULL,
+            state      TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_passkeys_user ON _passkeys(user_id);
+        CREATE TABLE IF NOT EXISTS _upload_sessions (
+            id         TEXT PRIMARY KEY,
+            user_id    TEXT NOT NULL,
+            bucket     TEXT NOT NULL,
+            filename   TEXT NOT NULL,
+            mime_type  TEXT NOT NULL DEFAULT 'application/octet-stream',
+            total_size INTEGER NOT NULL DEFAULT 0,
+            offset     INTEGER NOT NULL DEFAULT 0,
+            path       TEXT NOT NULL DEFAULT '/',
+            metadata   TEXT NOT NULL DEFAULT '{}',
+            status     TEXT NOT NULL DEFAULT 'uploading',
+            file_id    TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );",
     )
     .map_err(|e| AppError::Internal(format!("migrate: {e}")))?;
@@ -217,6 +299,19 @@ pub fn migrate_db(conn: &Connection) -> Result<()> {
         ("_users", "otp_expires", "TEXT"),
         ("_users", "mfa_secret", "TEXT"),
         ("_users", "mfa_enabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("_files", "path", "TEXT NOT NULL DEFAULT '/'"),
+        ("_files", "metadata", "TEXT NOT NULL DEFAULT '{}'"),
+        ("_upload_sessions", "user_id", "TEXT NOT NULL DEFAULT ''"),
+        (
+            "_functions",
+            "invocation_policy",
+            "TEXT NOT NULL DEFAULT 'authenticated'",
+        ),
+        ("_functions", "timeout_ms", "INTEGER NOT NULL DEFAULT 5000"),
+        ("_functions", "allow_fetch", "INTEGER NOT NULL DEFAULT 0"),
+        ("_functions", "allow_write", "INTEGER NOT NULL DEFAULT 0"),
+        ("_functions", "allow_secrets", "INTEGER NOT NULL DEFAULT 0"),
+        ("_functions", "fetch_hosts", "TEXT NOT NULL DEFAULT ''"),
     ] {
         ensure_column(conn, table, column, decl)?;
     }

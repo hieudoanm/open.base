@@ -56,6 +56,16 @@ async fn exhausted_pool_app() -> (axum::Router, std::sync::Arc<crate::handlers::
     (app, state)
 }
 
+async fn seed_admin_actor_and_target_user(state: &std::sync::Arc<crate::handlers::AppState>) {
+    let conn = state.db.get().await.unwrap();
+    open_base_core::db::insert_user(&conn, "user1", "user1@example.com", "password").unwrap();
+    conn.execute(
+        "INSERT INTO _permissions (id, user_id, collection, role) VALUES ('test-admin-grant', 'test-user-id', '*', 'admin')",
+        [],
+    )
+    .unwrap();
+}
+
 fn test_token() -> String {
     use chrono::Utc;
     use jsonwebtoken::{EncodingKey, Header, encode};
@@ -64,6 +74,7 @@ fn test_token() -> String {
         email: "test@example.com".into(),
         exp: Utc::now().timestamp() as usize + 3600,
         iat: Utc::now().timestamp() as usize,
+        session_id: String::new(),
     };
     encode(
         &Header::default(),

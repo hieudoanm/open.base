@@ -53,6 +53,61 @@ curl -X POST 'http://localhost:8080/api/import?skip_existing=true' \
   -d @export.json
 ```
 
+## Versioned schema migrations and seeds
+
+Admin-only migration endpoints provide repeatable collection snapshots and
+seed-data application without replacing unrelated records.
+
+### `GET /api/migrations/export?name=<name>`
+
+Returns a versioned migration document:
+
+```json
+{
+  "version": 1,
+  "name": "migration",
+  "collections": [],
+  "records": { "posts": [] },
+  "created_at": "..."
+}
+```
+
+`collections` contains schema/rule definitions. `records` is seed data keyed by
+collection name.
+
+### `POST /api/migrations/apply`
+
+Applies a migration document. Collections are created or updated; seed records
+whose ids already exist are skipped. A content hash is stored so applying the
+same migration twice is a no-op. Response:
+
+```json
+{
+  "collections_created": 1,
+  "collections_updated": 0,
+  "seed_records": 12,
+  "migration_id": "...",
+  "already_applied": false
+}
+```
+
+### `GET /api/migrations`
+
+Lists applied migration ids, names, versions, hashes and timestamps.
+
+## TypeScript type generation
+
+`GET /api/types/typescript` (admin) generates TypeScript interfaces from the
+current collection schemas:
+
+```json
+{ "typescript": "export interface PostsRecord { ... }" }
+```
+
+Use schema metadata (`required`, `relation`, field types) to produce accurate
+optional fields and relation references. Generated types are wire types rather
+than a substitute for runtime validation.
+
 ## `GET /api/openapi.json`
 
 OpenAPI 3 document describing the API surface.

@@ -1,105 +1,98 @@
 # Authentication
 
-OpenBase uses email + password auth with JWT bearer tokens. There are no OAuth
-providers or MFA — the model is deliberately minimal, like PocketBase's `users`
-auth collection.
+OpenBase provides a PocketBase/Supabase-style auth system backed by SQLite:
+email/password, anonymous accounts, email OTP, OAuth2/generic OIDC, TOTP MFA,
+passkeys/WebAuthn, persistent sessions and scoped machine API keys.
 
-## Users
+## Users and passwords
 
-A **user** is a row in the `users` table:
+A user is a row in the managed users collection. Passwords are bcrypt-hashed and
+are never returned by any endpoint. Custom profile fields live in the user's
+free-form `data` object and are available to rules as `@request.auth.*`.
+
+Registration (`POST /api/auth/register`) creates the user but does not log in.
+Login (`POST /api/auth/login`) returns:
 
 ```json
 {
-  "id": "usr_...",
-  "email": "admin@example.com",
-  "created_at": "2025-01-01T00:00:00Z",
-  "updated_at": "2025-01-01T00:00:00Z"
+  "user": {},
+  "token": "access-jwt",
+  "refresh_token": "...",
+  "session_id": "..."
 }
 ```
 
-Passwords are hashed with bcrypt. They are never returned by any endpoint.
+Use `Authorization: Bearer <token>` on protected requests. Access tokens are
+HS256 JWTs signed with `JWT_SECRET`; set a strong secret in production.
 
-## Register
+## Persistent sessions and refresh rotation
 
-```http
-POST /api/auth/register
-Content-Type: application/json
+Every login flow creates a server-side session. Refresh tokens rotate each time
+`POST /api/auth/refresh` is used, so an old token cannot be replayed. Users can
+inspect sessions with `GET /api/auth/sessions` and revoke one with
+`DELETE /api/auth/sessions/{id}`; revoked sessions fail both realtime and API
+validation once their session id is known.
 
-{"email": "admin@example.com", "password": "s3cret"}
+This is the right model for interactive applications. Machine clients should
+prefer scoped API keys rather than storing user passwords.
+
+## Passkeys/WebAuthn
+
+Passkeys are phishing-resistant public-key credentials. Registration requires an
+authenticated user; login is public and can be email-targeted or username-
+less/discoverable. Challenges are stored server-side for five minutes and are
+single-use.
+
+Configure production deployments with:
+
+```text
+webauthn_rp_id=example.com
+webauthn_rp_origin=https://example.com
+app_url=https://example.com
 ```
 
-Returns `200` with the `UserResponse` — registration does **not** issue a token;
-call `/api/auth/login` next.
+The SDK exposes the four ceremony endpoints as typed methods; browser callers
+perform the small base64url↔`ArrayBuffer` conversion required by the WebAuthn
+API.
 
-## Login
+## OAuth2 and generic OIDC
 
-```http
-POST /api/auth/login
-Content-Type: application/json
+Built-in `google`, `github`, `gitlab` and `discord` providers are complemented
+by generic OIDC for any provider name:
 
-{"email": "admin@example.com", "password": "s3cret"}
+```text
+oidc_acme_issuer=https://issuer.example
+oidc_acme_client_id=...
+oidc_acme_client_secret=...
 ```
 
-Returns `{ "user": {...}, "token": "eyJ..." }` — the only endpoint that issues
-tokens.
+OpenBase performs OIDC discovery, validates a signed callback state, exchanges
+the authorization code and finds-or-creates a user by email. Explicit endpoint
+settings are supported when discovery is unavailable.
 
-## Anonymous sign-in
+## Other sign-in flows
 
-`POST /api/auth/anonymous` creates a passwordless user and returns a normal
-`LoginResponse` (`{ user, token }`). The account is marked with
-`data.is_anonymous = true` and gets a synthetic `anon-*@anonymous.local` email.
+- **Anonymous** — creates a passwordless guest account that can later be linked
+  to email/password.
+- **Email OTP** — six-digit single-use codes delivered by SMTP.
+- **TOTP MFA** — authenticator-app enrollment and a second-step login challenge.
+- **Verification/reset** — signed single-use email tokens with development
+  tokens when SMTP is not configured.
 
-Use it for guest/try-before-signup flows. To convert the account later, call
-`PATCH /api/auth/me` with a real `email` and `password` — the flag flips to
-`false` automatically and the account can then log in with email + password.
-`is_anonymous` is server-managed: clients cannot set it through `data`.
+## Scoped machine API keys
 
-## Using the token
-
-Send the token on every protected request:
-
-```http
-Authorization: Bearer eyJhbGciOi...
-```
-
-Tokens are HS256 JWTs signed with `JWT_SECRET` (default
-`dev-secret-change-in-production` — override it in production). See
-`extract_claims` in `crates/open-base-server/src/auth.rs` for the exact claim
-shape (`sub` = user id).
+API keys are bearer credentials for automation. They execute as their owning
+user, so RBAC and row-level rules still apply, but add scopes such as
+`records:read` or `files:write`. Plaintext keys are shown once, only hashes are
+stored, and keys support expiry/revocation/last-use auditing. API keys cannot
+manage other API keys.
 
 ## Error cases
 
-| Situation               | Response                  |
-| ----------------------- | ------------------------- |
-| Missing `Authorization` | `401`                     |
-| Malformed/expired token | `401`                     |
-| Wrong password          | `401`                     |
-| Duplicate email         | `400`/`409` (see handler) |
-
-## Sessions
-
-There is no session table and no refresh-token rotation: a token is valid until
-it expires or `JWT_SECRET` changes. For long-lived services, store the token and
-re-login on `401`.
-
-## User profiles
-
-`GET/PATCH /api/auth/me` exposes the user record: `id`, `email`, `verified`,
-custom `data` fields (free-form JSON — OpenBase' lightweight take on PocketBase
-auth-record fields), and timestamps.
-
-## Password reset & email verification
-
-Both flows are built in:
-
-- `POST /api/auth/forgot-password` → emails a 1-hour reset link
-  (`{app_url}/reset-password?token=…`); `POST /api/auth/reset-password`
-  exchanges it.
-- `POST /api/auth/verify-email` → emails a 24-hour verification link;
-  `POST /api/auth/verify-email/confirm` marks `verified: true`.
-
-Delivery goes through SMTP configured in `/api/settings`
-(`smtp_host`/`smtp_port`/`smtp_user`/`smtp_from`/`smtp_pass` — the password is
-AES-GCM encrypted at rest). When SMTP is not configured the endpoints still
-succeed and return a `dev_token` in the response so flows remain testable in
-dev.
+| Situation                        | Response       |
+| -------------------------------- | -------------- |
+| Missing/malformed/expired token  | `401`          |
+| Wrong password/passkey assertion | `401`          |
+| Missing permission or API scope  | `403`          |
+| Duplicate email/credential       | `400`/`409`    |
+| Expired challenge/token          | `400` or `401` |

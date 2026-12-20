@@ -84,7 +84,13 @@ describe('FilesTab', () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() =>
-      expect(stub.raw.files.upload).toHaveBeenCalledWith('avatars', file)
+      expect(stub.raw.files.uploadBytesWithOptions).toHaveBeenCalledWith(
+        'avatars',
+        'pic.png',
+        expect.any(Uint8Array),
+        'image/png',
+        { path: '/', metadata: {} }
+      )
     );
   });
 });

@@ -7,46 +7,160 @@ use uuid::Uuid;
 
 use super::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Provider {
-    pub authorize: &'static str,
-    pub token: &'static str,
-    pub userinfo: &'static str,
+    pub authorize: String,
+    pub token: String,
+    pub userinfo: String,
+    pub scope: String,
 }
 
-pub(crate) fn provider(name: &str) -> Option<Provider> {
-    Some(match name {
-        "google" => Provider {
-            authorize: "https://accounts.google.com/o/oauth2/v2/auth",
-            token: "https://oauth2.googleapis.com/token",
-            userinfo: "https://openidconnect.googleapis.com/v1/userinfo",
-        },
-        "github" => Provider {
-            authorize: "https://github.com/login/oauth/authorize",
-            token: "https://github.com/login/oauth/access_token",
-            userinfo: "https://api.github.com/user",
-        },
-        "gitlab" => Provider {
-            authorize: "https://gitlab.com/oauth/authorize",
-            token: "https://gitlab.com/oauth/token",
-            userinfo: "https://gitlab.com/api/v4/user",
-        },
-        "discord" => Provider {
-            authorize: "https://discord.com/oauth2/authorize",
-            token: "https://discord.com/api/oauth2/token",
-            userinfo: "https://discord.com/api/users/@me",
-        },
+fn builtin_provider(name: &str) -> Option<Provider> {
+    let (authorize, token, userinfo, scope) = match name {
+        "google" => (
+            "https://accounts.google.com/o/oauth2/v2/auth",
+            "https://oauth2.googleapis.com/token",
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            "openid email profile",
+        ),
+        "github" => (
+            "https://github.com/login/oauth/authorize",
+            "https://github.com/login/oauth/access_token",
+            "https://api.github.com/user",
+            "read:user user:email",
+        ),
+        "gitlab" => (
+            "https://gitlab.com/oauth/authorize",
+            "https://gitlab.com/oauth/token",
+            "https://gitlab.com/api/v4/user",
+            "read_user",
+        ),
+        "discord" => (
+            "https://discord.com/oauth2/authorize",
+            "https://discord.com/api/oauth2/token",
+            "https://discord.com/api/users/@me",
+            "identify email",
+        ),
         _ => return None,
+    };
+    Some(Provider {
+        authorize: authorize.into(),
+        token: token.into(),
+        userinfo: userinfo.into(),
+        scope: scope.into(),
     })
 }
 
-pub(crate) fn scope_for(provider: &str) -> &'static str {
-    match provider {
-        "google" => "openid email profile",
-        "github" => "read:user user:email",
-        "gitlab" => "read_user",
-        "discord" => "identify email",
-        _ => "",
+fn valid_provider_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+fn setting_conn(conn: &rusqlite::Connection, key: &str) -> Option<String> {
+    db::get_setting(conn, key)
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty())
+}
+
+fn env_oidc(provider: &str, suffix: &str) -> Option<String> {
+    std::env::var(format!(
+        "OIDC_{}_{}",
+        provider.to_uppercase().replace('-', "_"),
+        suffix
+    ))
+    .ok()
+}
+
+fn setting_or_env(
+    conn: &rusqlite::Connection,
+    provider: &str,
+    key: &str,
+    env_suffix: &str,
+) -> Option<String> {
+    setting_conn(conn, &format!("oidc_{provider}_{key}"))
+        .or_else(|| setting_conn(conn, &format!("oauth_{provider}_{key}")))
+        .or_else(|| env_oidc(provider, env_suffix))
+}
+
+/// Resolves either a built-in provider or a generic OIDC provider. Generic
+/// providers are configured with `oidc_{name}_issuer` (discovery document)
+/// or explicit `oidc_{name}_authorize_url`, `_token_url` and `_userinfo_url`.
+pub(crate) async fn resolve_provider(
+    state: &AppState,
+    name: &str,
+) -> std::result::Result<Provider, AppError> {
+    if let Some(p) = builtin_provider(name) {
+        return Ok(p);
+    }
+    if !valid_provider_name(name) {
+        return Err(AppError::NotFound(format!(
+            "unknown oauth provider '{name}'"
+        )));
+    }
+    let conn = state
+        .db
+        .get()
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    let mut authorize = setting_or_env(&conn, name, "authorize_url", "AUTHORIZE_URL");
+    let mut token = setting_or_env(&conn, name, "token_url", "TOKEN_URL");
+    let mut userinfo = setting_or_env(&conn, name, "userinfo_url", "USERINFO_URL");
+    let scope = setting_or_env(&conn, name, "scope", "SCOPE")
+        .unwrap_or_else(|| "openid email profile".into());
+
+    if (authorize.is_none() || token.is_none() || userinfo.is_none())
+        && let Some(issuer) = setting_or_env(&conn, name, "issuer", "ISSUER")
+    {
+        let discovery_url = format!(
+            "{}/.well-known/openid-configuration",
+            issuer.trim_end_matches('/')
+        );
+        let doc: serde_json::Value = state
+            .http_client
+            .get(&discovery_url)
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("oidc discovery: {e}")))?
+            .json()
+            .await
+            .map_err(|e| AppError::Internal(format!("oidc discovery parse: {e}")))?;
+        authorize = authorize.or_else(|| {
+            doc.get("authorization_endpoint")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+        token = token.or_else(|| {
+            doc.get("token_endpoint")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+        userinfo = userinfo.or_else(|| {
+            doc.get("userinfo_endpoint")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    }
+
+    match (authorize, token, userinfo) {
+        (Some(authorize), Some(token), Some(userinfo))
+            if authorize.starts_with("https://")
+                && token.starts_with("https://")
+                && userinfo.starts_with("https://") =>
+        {
+            Ok(Provider {
+                authorize,
+                token,
+                userinfo,
+                scope,
+            })
+        }
+        _ => Err(AppError::BadRequest(format!(
+            "oidc provider '{name}' is not configured"
+        ))),
     }
 }
 
@@ -72,10 +186,26 @@ pub(crate) async fn client_config(
     };
     let missing = || AppError::BadRequest(format!("oauth provider '{provider}' is not configured"));
     let id = get(&format!("oauth_{provider}_client_id"))
+        .or_else(|| get(&format!("oidc_{provider}_client_id")))
         .or_else(|| std::env::var(env_key(provider, "CLIENT_ID")).ok())
+        .or_else(|| {
+            std::env::var(format!(
+                "OIDC_{}_CLIENT_ID",
+                provider.to_uppercase().replace('-', "_")
+            ))
+            .ok()
+        })
         .ok_or_else(missing)?;
     let secret = get(&format!("oauth_{provider}_client_secret"))
+        .or_else(|| get(&format!("oidc_{provider}_client_secret")))
         .or_else(|| std::env::var(env_key(provider, "CLIENT_SECRET")).ok())
+        .or_else(|| {
+            std::env::var(format!(
+                "OIDC_{}_CLIENT_SECRET",
+                provider.to_uppercase().replace('-', "_")
+            ))
+            .ok()
+        })
         .ok_or_else(missing)?;
     Ok((id, secret))
 }

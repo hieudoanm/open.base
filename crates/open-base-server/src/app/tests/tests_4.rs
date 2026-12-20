@@ -46,7 +46,7 @@ async fn test_webhook_events_dispatch_on_record_create() {
     // Create a collection first
     let body = serde_json::json!({"name": "items"});
     let (status, _) = request(&app, "POST", "/api/collections", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     // Create webhook pointing at test server
     let wh_body = serde_json::json!({
@@ -55,7 +55,7 @@ async fn test_webhook_events_dispatch_on_record_create() {
         "events": ["record.create"]
     });
     let (status, _) = request(&app, "POST", "/api/webhooks", Some(&token), Some(wh_body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     // Create a record (triggers webhook)
     let rec_body = serde_json::json!({"data": {"hello": "world"}});
@@ -67,7 +67,7 @@ async fn test_webhook_events_dispatch_on_record_create() {
         Some(rec_body),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     // Wait for webhook delivery
     for _ in 0..10 {

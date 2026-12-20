@@ -1,111 +1,88 @@
 # Collections & records
 
-Collections are the heart of OpenBase — the equivalent of PocketBase collections
-and Supabase tables, but with a deliberately small surface.
+Collections are OpenBase's document-database primitive: PocketBase-like dynamic
+collections stored in SQLite, with typed schema columns where you want them and
+JSON flexibility where you do not.
 
-## Collections
+## Schema format
 
-A collection has a name and a JSON **schema**:
+A schema is a flat object mapping field names either to a compact type string or
+rich metadata:
 
 ```json
 {
-  "name": "posts",
-  "schema": {
-    "title": "string",
-    "body?": "string",
-    "views": "integer",
-    "draft": "boolean",
-    "meta": "object"
+  "title": {
+    "type": "string",
+    "required": true,
+    "unique": true,
+    "index": true,
+    "default": "untitled"
   },
-  "created_at": "...",
-  "updated_at": "..."
+  "author": {
+    "type": "relation",
+    "relation": "users",
+    "required": true
+  },
+  "secret_note": {
+    "type": "string",
+    "read_rule": "author = @request.auth.id",
+    "write_rule": "@request.auth.role = 'admin'"
+  },
+  "tags?": "array"
 }
 ```
 
-### Schema format
+Types: `string`, `number`, `integer`, `boolean`, `array`, `object`, `email`,
+`url`, `relation`. A `?` suffix remains valid compact optional syntax.
 
-`schema` is a flat JSON object: **field name → type string**.
+## Constraints, indexes and relations
 
-| Type      | SQLite column | Validation                   |
-| --------- | ------------- | ---------------------------- |
-| `string`  | `TEXT`        | must be a JSON string        |
-| `email`   | `TEXT`        | string (format not enforced) |
-| `url`     | `TEXT`        | string                       |
-| `number`  | `REAL`        | must be a JSON number        |
-| `integer` | `INTEGER`     | must be an integer           |
-| `boolean` | `INTEGER`     | must be `true`/`false`       |
-| `array`   | `TEXT`        | JSON-encoded array           |
-| `object`  | `TEXT`        | JSON-encoded object          |
+Rich schema fields map to real SQLite behavior:
 
-The schema itself is validated when a collection is created or updated: the
-value must be a JSON object whose keys are field names and whose values are one
-of the types above (`?` suffix allowed). Unknown types, non-string type values,
-or a non-object schema are rejected with `400` — a malformed schema is never
-silently stored as schemaless.
+- `required` / `default` — applied before validation.
+- `unique` — duplicate writes conflict.
+- `index` — schema-managed SQLite indexes.
+- `relation` — validates that referenced records exist and powers predictable
+  `?expand=` behavior.
+- `read_rule` / `write_rule` — field-level access control evaluated with the
+  same filter language as row rules. Protected fields are masked from API and
+  realtime responses.
 
-Append `?` to the field name to make it optional:
-
-```json
-{ "slug?": "string", "tags?": "array" }
-```
-
-Fields **not** in the schema are still stored inside the record's `data` JSON
-blob — the schema governs typed columns and required-field validation, not a
-hard column allowlist. `{}` (or omitting `schema`) means schemaless.
-
-### Updating a schema
-
-`PATCH /api/collections/{name}` with `{"schema": "..."}` runs
-`migrate_collection_schema`, which adds new columns and relaxes types. Changing
-a field's type on existing data is not a migration tool — treat schema edits as
-additive.
+Fields not declared in the schema remain in the record's JSON document, so the
+system keeps document-database flexibility. `{}` means schemaless.
 
 ## Records
 
-A record is `{ id, data, created_at, updated_at }`. `data` is arbitrary JSON;
-typed schema fields are validated on every write. Validation lives in the
-storage layer (`insert_record`/`update_record`), so it applies uniformly to REST
-record endpoints, `?batch=1` sub-requests, the MCP `open_base_records_*` tools,
-and data imports — internal services cannot bypass it. Invalid writes are
-rejected with `400` before anything is stored.
+A record is `{ id, data, created_at, updated_at }`. Validation lives in the
+storage layer, so REST, batch operations, imports, MCP tools and function host
+bindings cannot bypass constraints.
 
-```json
-{
-  "id": "rec_...",
-  "data": { "title": "Hello", "views": 3, "draft": false },
-  "created_at": "2025-01-01T00:00:00Z",
-  "updated_at": "2025-01-01T00:00:00Z"
-}
-```
+`PATCH` recursively merges partial data. `PUT` replaces the complete document.
+Use `PATCH` for normal client edits and `PUT` only when replacing the whole
+record is intentional.
 
-You may supply your own `id` on create (`CreateRecordRequest.id`) — useful for
-imports and idempotent seeds.
+## Listing, filtering and search
 
-## Listing & search
+`GET /api/collections/{name}/records` supports pagination plus:
 
-`GET /api/collections/{name}/records` accepts:
+- `filter` — PocketBase-style expressions over nested fields and auth context.
+- `sort` — comma-separated fields with `-` for descending.
+- `expand` — relation resolution into `data.expand_<field>`.
+- `search` — SQLite FTS5 full-text search for schema-backed text content, with
+  substring fallback for schemaless data.
 
-| Param      | Default | Notes                              |
-| ---------- | ------- | ---------------------------------- |
-| `page`     | `1`     | 1-based                            |
-| `per_page` | `20`    | clamped to `1..=100`               |
-| `search`   | `""`    | substring match across record data |
+## Rules and permissions
 
-Response:
+RBAC decides whether a user may access a collection at all (`viewer`, `editor`,
+`admin`). Collection row rules then decide which rows/actions are visible:
+`list_rule`, `view_rule`, `create_rule`, `update_rule` and `delete_rule`.
+Realtime broadcasts enforce both layers per recipient, not just at subscription
+time.
 
-```json
-{
-  "records": [...],
-  "total": 137,
-  "page": 1,
-  "per_page": 20,
-  "total_pages": 7
-}
-```
+## Migrations and generated types
 
-## Permissions
-
-Collection access is governed by [RBAC permissions](permissions.md): each user
-has a role (`viewer`, `editor`, `admin`) per collection name, or `*` for global
-admin. Handlers call `rbac::require_role(conn, user_id, name, "viewer")` before
-touching records.
+Admins can export versioned collection snapshots with seed records, apply them
+repeatedly to other environments, and generate TypeScript wire types from the
+same schemas. This is intentionally lightweight compared with a full SQL
+migration framework but covers development, preview seeding and type-safe client
+workflows.

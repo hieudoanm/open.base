@@ -1,5 +1,30 @@
 use super::*;
 
+use crate::handlers::AppState;
+
+fn test_state(hub: std::sync::Arc<RwLock<SSEHub>>) -> std::sync::Arc<AppState> {
+    let tmp_dir =
+        std::env::temp_dir().join(format!("open-base-test-logs-{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let pool = deadpool::managed::Pool::builder(open_base_core::db::ConnectionManager {
+        path: tmp_dir.join("test.db"),
+    })
+    .build()
+    .unwrap();
+    std::sync::Arc::new(AppState {
+        db: pool,
+        storage_dir: tmp_dir,
+        http_client: reqwest::Client::new(),
+        secrets_key: vec![1, 2, 3, 4],
+        ws_hub: crate::websocket::new_ws_hub(),
+        cache: std::sync::Arc::new(open_base_kv::cache::CacheStore::new()),
+        sse_hub: crate::notification::new_sse_hub(),
+        log_hub: hub,
+        pubsub_hub: crate::pubsub::new_pubsub_hub(),
+        rate_limiter: std::sync::Arc::new(crate::rate_limit::RateLimiter::new(200.0, 100.0)),
+    })
+}
+
 #[test]
 fn new_log_hub_creates_non_null_hub() {
     let hub = new_log_hub();
@@ -54,20 +79,15 @@ async fn hub_broadcast_sends_to_all_clients() {
             .insert("client-2".into(), SSEClient { sender: tx2 });
     }
 
-    let json = serde_json::to_string(&entry).unwrap_or_default();
-    let msg = format!("data: {json}\n\n");
-
-    {
-        let guard = hub.read().await;
-        for client in guard.clients.values() {
-            let _ = client.sender.send(msg.clone());
-        }
-    }
+    let expected = serde_json::to_string(&entry).unwrap_or_default();
+    let state = test_state(hub);
+    broadcast_log(&state, &entry).await;
 
     let received1 = rx1.try_recv().expect("client-1 should receive message");
     let received2 = rx2.try_recv().expect("client-2 should receive message");
-    assert_eq!(received1, msg);
-    assert_eq!(received2, msg);
+    assert_eq!(received1, expected);
+    assert_eq!(received2, expected);
+    serde_json::from_str::<serde_json::Value>(&received1).expect("payload should be JSON");
 }
 
 #[tokio::test]
@@ -96,18 +116,14 @@ async fn hub_broadcast_skips_disconnected_clients() {
 
     drop(rx2);
 
-    let json = serde_json::to_string(&entry).unwrap_or_default();
-    let msg = format!("data: {json}\n\n");
-
-    {
-        let guard = hub.read().await;
-        for client in guard.clients.values() {
-            let _ = client.sender.send(msg.clone());
-        }
-    }
+    let expected = serde_json::to_string(&entry).unwrap_or_default();
+    let state = test_state(hub.clone());
+    broadcast_log(&state, &entry).await;
 
     let received = rx1.try_recv().expect("alive client should receive message");
-    assert_eq!(received, msg);
+    assert_eq!(received, expected);
+    assert!(hub.read().await.clients.contains_key("client-alive"));
+    assert!(!hub.read().await.clients.contains_key("client-dead"));
 }
 
 #[test]

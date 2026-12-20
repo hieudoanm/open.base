@@ -24,8 +24,7 @@ pub async fn oauth_start(
     State(state): State<std::sync::Arc<AppState>>,
     Path(name): Path<String>,
 ) -> std::result::Result<Response, AppError> {
-    let p = provider(&name)
-        .ok_or_else(|| AppError::NotFound(format!("unknown oauth provider '{name}'")))?;
+    let p = resolve_provider(&state, &name).await?;
     let (client_id, _) = client_config(&state, &name).await?;
     let conn = state
         .db
@@ -41,7 +40,7 @@ pub async fn oauth_start(
         p.authorize,
         url_encode(&client_id),
         url_encode(&redirect_uri),
-        url_encode(scope_for(&name)),
+        url_encode(&p.scope),
         url_encode(&state_token),
     );
     Ok(Redirect::temporary(&url).into_response())
@@ -71,7 +70,7 @@ async fn exchange_code(
     );
     let resp = state
         .http_client
-        .post(p.token)
+        .post(&p.token)
         .header("Accept", "application/json")
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(body)
@@ -96,7 +95,7 @@ async fn fetch_email(
 ) -> std::result::Result<(String, String), AppError> {
     let mut req = state
         .http_client
-        .get(p.userinfo)
+        .get(&p.userinfo)
         .bearer_auth(access_token)
         .header("User-Agent", "open-base");
     if provider == "github" {
@@ -155,8 +154,7 @@ pub async fn oauth_callback(
     Path(name): Path<String>,
     Query(q): Query<OAuthCallback>,
 ) -> std::result::Result<Json<open_base_core::models::LoginResponse>, AppError> {
-    let p = provider(&name)
-        .ok_or_else(|| AppError::NotFound(format!("unknown oauth provider '{name}'")))?;
+    let p = resolve_provider(&state, &name).await?;
     if let Some(err) = q.error {
         return Err(AppError::BadRequest(format!("oauth error: {err}")));
     }
@@ -192,6 +190,7 @@ pub async fn oauth_callback(
         None => {
             let id = Uuid::new_v4().to_string().replace('-', "");
             db::insert_user_no_password(&conn, &id, &email)?;
+            db::bootstrap_first_user_admin(&conn, &id)?;
             // Record which provider identity is linked.
             if let Some(mut u) = db::get_user(&conn, &id)?
                 && let Value::Object(ref mut map) = u.data
@@ -204,9 +203,5 @@ pub async fn oauth_callback(
     };
     let user = db::get_user(&conn, &user_id)?
         .ok_or_else(|| AppError::NotFound("user not found".into()))?;
-    let token = auth::issue_token(&user.id, &user.email)?;
-    Ok(Json(open_base_core::models::LoginResponse {
-        user: auth::user_response(&user),
-        token,
-    }))
+    Ok(Json(auth::session_login_response(&conn, &user)?))
 }

@@ -15,6 +15,7 @@ pub fn build_openapi_json() -> serde_json::Value {
         cronjobs::paths(),
         functions::paths(),
         flags::paths(),
+        admin::paths(),
     ] {
         paths.extend(group);
     }
@@ -33,10 +34,8 @@ pub fn build_openapi_json() -> serde_json::Value {
                     "scheme": "bearer",
                     "bearerFormat": "JWT"
                 }
-            }
-        },
-        "paths": serde_json::Value::Object(paths),
-        "schemas": {
+            },
+            "schemas": {
             "Collection": {
                 "type": "object",
                 "properties": {
@@ -73,12 +72,15 @@ pub fn build_openapi_json() -> serde_json::Value {
                     "events": {"type": "array", "items": {"type": "string"}},
                     "secret": {"type": "string"}
                 },
-                "required": ["name", "url", "events"]
+                    "required": ["name", "url", "events"]
+                }
             }
-        }
+        },
+        "paths": serde_json::Value::Object(paths)
     })
 }
 
+mod admin;
 mod auth;
 mod buckets;
 mod cache;

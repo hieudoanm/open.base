@@ -9,7 +9,7 @@ async fn test_buckets_and_files() {
     let r = svr
         .post_auth("/api/buckets", &token, json!({"name": "photos"}))
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     assert_eq!(r.json::<Value>().await.unwrap()["name"], "photos");
 
     // List buckets
@@ -36,7 +36,7 @@ async fn test_buckets_and_files() {
             "text/plain",
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     let file = r.json::<Value>().await.unwrap();
     let file_id = file["id"].as_str().unwrap().to_string();
     assert_eq!(file["filename"], "hello.txt");

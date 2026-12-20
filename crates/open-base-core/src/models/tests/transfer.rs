@@ -60,6 +60,8 @@ fn export_data_with_data_round_trip() {
             filename: "test.txt".into(),
             mime_type: "text/plain".into(),
             size: 100,
+            path: "/".into(),
+            metadata: serde_json::json!({}),
             created_at: "2024-01-01T00:00:00Z".into(),
             updated_at: "2024-01-01T00:00:00Z".into(),
         }],

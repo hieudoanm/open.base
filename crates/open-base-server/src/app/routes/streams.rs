@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use axum::{Router, routing::get};
+use axum::{Router, middleware, routing::get};
 
 use crate::handlers::{self, AppState};
 use crate::notification;
 
-pub fn streams() -> Router<Arc<AppState>> {
+pub fn streams(state: Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .route("/ws", get(crate::websocket::handle_ws_upgrade))
         .route(
@@ -32,4 +32,8 @@ pub fn streams() -> Router<Arc<AppState>> {
             "/api/pubsub/{name}/stream",
             get(crate::pubsub::handle_pubsub_stream),
         )
+        .layer(middleware::from_fn_with_state(
+            state,
+            crate::app::validate_auth_session,
+        ))
 }

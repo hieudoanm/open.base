@@ -14,6 +14,7 @@ fn test_token() -> String {
         email: "test@example.com".into(),
         exp: Utc::now().timestamp() as usize + 3600,
         iat: Utc::now().timestamp() as usize,
+        session_id: String::new(),
     };
     encode(
         &Header::default(),

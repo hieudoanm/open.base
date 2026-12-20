@@ -11,7 +11,7 @@ pub fn paths() -> serde_json::Map<String, serde_json::Value> {
                 "delete": {"summary": "Delete notification", "tags": ["Notifications"], "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"204": {"description": "Deleted"}, "404": {"description": "Not found"}}}
             },
             "/api/notifications/stream": {
-                "get": {"summary": "SSE stream for notifications", "tags": ["Notifications"], "responses": {"200": {"description": "SSE event stream"}}}
+                "get": {"summary": "SSE stream for notifications", "description": "Authenticated server-sent events stream for newly created notifications.", "tags": ["Notifications"], "responses": {"200": {"description": "SSE event stream"}, "401": {"description": "Authentication required"}}}
             }
     }).as_object().unwrap().clone()
 }

@@ -21,7 +21,7 @@ async fn test_file_token_and_public_bucket() {
             "text/plain",
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
     let file_id = r.json::<Value>().await.unwrap()["id"]
         .as_str()
         .unwrap()

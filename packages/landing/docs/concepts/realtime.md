@@ -11,8 +11,11 @@ was connected and what was said.
 
 ```js
 const ws = new WebSocket('ws://localhost:8080/ws');
+ws.addEventListener('open', () => {
+  ws.send(JSON.stringify({ action: 'auth', token: accessToken }));
+  ws.send(JSON.stringify({ action: 'subscribe', collection: 'posts' }));
+});
 ws.onmessage = (e) => console.log('got', e.data);
-ws.send('hello'); // logged as direction="received"
 ```
 
 Server-side you can:
@@ -23,10 +26,13 @@ Server-side you can:
 
 Clients can also **subscribe** to collections with a JSON frame
 (`{"action":"subscribe","collection":"posts"}`, `"*"` for all). Record
-create/update/delete API calls then push
-`{type:"record", action, collection, record}` events automatically — the
-PocketBase-style change feed. Update and delete events also carry `oldRecord`
-(the record before the change) so clients can diff or revert.
+subscriptions require an authenticated socket and are authorized per recipient:
+RBAC `viewer`, collection row rules and schema field read rules are enforced
+before an event is sent. Update and delete events also carry a masked
+`oldRecord` so clients can diff or revert without leaking protected fields.
+
+Presence and broadcast channels support live cursors/typing indicators. Channels
+prefixed with `private:` require authentication.
 
 Useful for chat, live cursors, game state, and live data — anything needing
 client→server push or change notifications.
@@ -43,7 +49,8 @@ proxies. OpenBase exposes:
 | `/api/pubsub/{name}/stream` | pub/sub messages                      |
 
 ```sh
-curl -N http://localhost:8080/api/logs/stream
+curl -N -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/api/logs/stream
 # data: {"id":"...","level":"info","message":"...","created_at":"..."}
 ```
 
@@ -56,8 +63,8 @@ On top of the message log, pub/sub gives you named channels:
 
 1. `POST /api/pubsub/topics` — create a topic (`{"name": "orders"}`)
 2. `POST /api/pubsub/topics/orders/messages` — publish (`{"body": "..."}`)
-3. Every connected client on `/api/pubsub/*/stream` receives the message as an
-   SSE `data:` event containing the `PubSubMessage` JSON
+3. Every authenticated client connected to `/api/pubsub/orders/stream` receives
+   the message as an SSE `data:` event containing the `PubSubMessage` JSON
    (`{id, topic_id, body, created_at}`).
 
 Messages are also persisted in `pubsub_messages`, so late joiners can read
@@ -83,13 +90,12 @@ history via `GET /api/pubsub/topics/{name}/messages`.
       <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
     </marker>
   </defs>
-  <text x="320" y="225" text-anchor="middle" fill="#6b7280" font-size="10">POST /api/pubsub/topics/{name}/messages fans out to every stream client</text>
+  <text x="320" y="225" text-anchor="middle" fill="#6b7280" font-size="10">POST /api/pubsub/topics/{name}/messages fans out to that topic's stream clients</text>
 </svg>
 
-> The stream endpoint accepts a topic name in the path
-> (`/api/pubsub/{name}/stream`) but currently fans out **all** pub/sub messages
-> to every connected client — filter by `topic_id` client-side until per-topic
-> streams land.
+> The stream endpoint is topic-scoped: `/api/pubsub/{name}/stream` only receives
+> messages published to `{name}`. It requires the same bearer token as the REST
+> API and returns `404` when the topic does not exist.
 
 ## Choosing a channel
 

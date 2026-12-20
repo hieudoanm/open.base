@@ -1,11 +1,20 @@
 //! Buckets + file upload/download (`/api/buckets/*`).
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::error::Result;
 use crate::http::{Body, HttpClient, Multipart, json_body, json_of};
-use crate::types::{Bucket, FileRecord, FileToken, FilesPage};
+use crate::types::{Bucket, FileRecord, FileToken, FilesPage, UploadSession};
+
+/// Optional metadata for direct and resumable uploads.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UploadOptions {
+    /// Logical folder prefix such as `/avatars/`.
+    pub path: Option<String>,
+    /// Arbitrary JSON metadata stored with the file.
+    pub metadata: Option<Value>,
+}
 
 /// Options for `POST .../files/{id}/token`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -75,6 +84,176 @@ impl FilesClient {
             .get(&format!(
                 "/api/buckets/{}/files?page={page}&per_page={per_page}",
                 crate::records::url_encode(bucket)
+            ))
+            .await
+    }
+
+    /// Lists files in one logical folder (`/avatars/` style prefix).
+    pub async fn list_files_in_path(
+        &self,
+        bucket: &str,
+        path: &str,
+        page: i64,
+        per_page: i64,
+    ) -> Result<FilesPage> {
+        self.http
+            .get(&format!(
+                "/api/buckets/{}/files?page={page}&per_page={per_page}&path={}",
+                crate::records::url_encode(bucket),
+                crate::records::url_encode(path)
+            ))
+            .await
+    }
+
+    /// Multipart upload with logical path and JSON metadata.
+    pub async fn upload_with_options(
+        &self,
+        bucket: &str,
+        filename: &str,
+        data: Vec<u8>,
+        content_type: Option<&str>,
+        opts: &UploadOptions,
+    ) -> Result<FileRecord> {
+        let mut form = Multipart::new().file_field("file", filename, data, content_type);
+        if let Some(path) = &opts.path {
+            form = form.text_field("path", path);
+        }
+        if let Some(metadata) = &opts.metadata {
+            form = form.text_field("metadata", &metadata.to_string());
+        }
+        self.http
+            .post(
+                &format!("/api/buckets/{}/files", crate::records::url_encode(bucket)),
+                Some(Body::Multipart(form)),
+            )
+            .await
+    }
+
+    /// Creates a resumable upload session.
+    pub async fn create_upload_session(
+        &self,
+        bucket: &str,
+        filename: &str,
+        total_size: i64,
+        content_type: Option<&str>,
+        opts: &UploadOptions,
+    ) -> Result<UploadSession> {
+        self.http
+            .post(
+                &format!(
+                    "/api/buckets/{}/uploads",
+                    crate::records::url_encode(bucket)
+                ),
+                json_body(json!({
+                    "filename": filename,
+                    "mime_type": content_type.unwrap_or("application/octet-stream"),
+                    "total_size": total_size,
+                    "path": opts.path.clone().unwrap_or_else(|| "/".into()),
+                    "metadata": opts.metadata.clone().unwrap_or_else(|| json!({})),
+                })),
+            )
+            .await
+    }
+
+    /// Gets the server-side state of a resumable upload.
+    pub async fn get_upload_session(&self, bucket: &str, id: &str) -> Result<UploadSession> {
+        self.http
+            .get(&format!(
+                "/api/buckets/{}/uploads/{}",
+                crate::records::url_encode(bucket),
+                crate::records::url_encode(id)
+            ))
+            .await
+    }
+
+    /// Appends one chunk at the server-reported offset. A 409 means the
+    /// caller should refresh the session and resume from its `offset`.
+    pub async fn append_upload_chunk(
+        &self,
+        bucket: &str,
+        id: &str,
+        bytes: Vec<u8>,
+        offset: i64,
+    ) -> Result<UploadSession> {
+        let form = Multipart::new().file_field(
+            "file",
+            "chunk.bin",
+            bytes,
+            Some("application/octet-stream"),
+        );
+        let headers =
+            std::collections::HashMap::from([("upload-offset".to_string(), offset.to_string())]);
+        let value: Value = self
+            .http
+            .patch_with_headers(
+                &format!(
+                    "/api/buckets/{}/uploads/{}",
+                    crate::records::url_encode(bucket),
+                    crate::records::url_encode(id)
+                ),
+                Some(Body::Multipart(form)),
+                &headers,
+            )
+            .await?;
+        serde_json::from_value(value)
+            .map_err(|e| crate::error::OpenBaseError::Codec(format!("decode upload: {e}")))
+    }
+
+    /// Uploads `data` in chunks, refreshing/resuming when needed. Returns the
+    /// completed upload session, including the final `file_id`.
+    pub async fn resumable_upload(
+        &self,
+        bucket: &str,
+        filename: &str,
+        data: Vec<u8>,
+        content_type: Option<&str>,
+        chunk_size: usize,
+        opts: &UploadOptions,
+    ) -> Result<UploadSession> {
+        if data.is_empty() {
+            return Err(crate::error::OpenBaseError::Codec("file is empty".into()));
+        }
+        let mut session = self
+            .create_upload_session(bucket, filename, data.len() as i64, content_type, opts)
+            .await?;
+        let step = chunk_size.max(16 * 1024);
+        while session.status != "complete" {
+            let start = session.offset.max(0) as usize;
+            if start >= data.len() {
+                break;
+            }
+            let end = (start + step).min(data.len());
+            match self
+                .append_upload_chunk(
+                    bucket,
+                    &session.id,
+                    data[start..end].to_vec(),
+                    session.offset,
+                )
+                .await
+            {
+                Ok(next) => session = next,
+                Err(crate::error::OpenBaseError::Http { status: 409, .. }) => {
+                    session = self.get_upload_session(bucket, &session.id).await?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if session.status != "complete" {
+            return Err(crate::error::OpenBaseError::Codec(
+                "resumable upload did not complete".into(),
+            ));
+        }
+        Ok(session)
+    }
+
+    /// Abandons an incomplete resumable upload.
+    pub async fn delete_upload_session(&self, bucket: &str, id: &str) -> Result<()> {
+        self.http
+            .delete(&format!(
+                "/api/buckets/{}/uploads/{}",
+                crate::records::url_encode(bucket),
+                crate::records::url_encode(id)
             ))
             .await
     }

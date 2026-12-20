@@ -28,13 +28,10 @@ async fn send_to_client_success_returns_true() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let id = Uuid::new_v4().to_string();
 
-    hub.write().await.clients.insert(
-        id.clone(),
-        WSConsumer {
-            sender: tx,
-            subs: std::sync::Mutex::new(std::collections::HashMap::new()),
-        },
-    );
+    hub.write()
+        .await
+        .clients
+        .insert(id.clone(), WSConsumer::new(tx, None));
 
     let msg = Message::Text("hello from test".into());
     let result = send_to_client(&hub, &id, msg.clone()).await;
@@ -49,13 +46,10 @@ async fn send_to_client_channel_closed_returns_false() {
     drop(rx);
     let id = Uuid::new_v4().to_string();
 
-    hub.write().await.clients.insert(
-        id.clone(),
-        WSConsumer {
-            sender: tx,
-            subs: std::sync::Mutex::new(std::collections::HashMap::new()),
-        },
-    );
+    hub.write()
+        .await
+        .clients
+        .insert(id.clone(), WSConsumer::new(tx, None));
 
     let result = send_to_client(&hub, &id, Message::Text("hello".into())).await;
     assert!(!result);
@@ -74,13 +68,10 @@ async fn close_client_success_returns_true() {
     let (tx, _rx) = mpsc::unbounded_channel();
     let id = Uuid::new_v4().to_string();
 
-    hub.write().await.clients.insert(
-        id.clone(),
-        WSConsumer {
-            sender: tx,
-            subs: std::sync::Mutex::new(std::collections::HashMap::new()),
-        },
-    );
+    hub.write()
+        .await
+        .clients
+        .insert(id.clone(), WSConsumer::new(tx, None));
 
     let result = close_client(&hub, &id).await;
     assert!(result);
@@ -217,27 +208,18 @@ async fn broadcast_to_collection_only_reaches_subscribers() {
     let mut subs_all = std::collections::HashMap::new();
     subs_all.insert(SUB_ALL.to_string(), None);
 
-    hub.write().await.clients.insert(
-        "sub".into(),
-        WSConsumer {
-            sender: tx_sub,
-            subs: std::sync::Mutex::new(subs_sub),
-        },
-    );
+    hub.write()
+        .await
+        .clients
+        .insert("sub".into(), consumer(tx_sub, subs_sub, None));
     hub.write().await.clients.insert(
         "other".into(),
-        WSConsumer {
-            sender: tx_other,
-            subs: std::sync::Mutex::new(std::collections::HashMap::new()),
-        },
+        consumer(tx_other, std::collections::HashMap::new(), None),
     );
-    hub.write().await.clients.insert(
-        "all".into(),
-        WSConsumer {
-            sender: tx_all,
-            subs: std::sync::Mutex::new(subs_all),
-        },
-    );
+    hub.write()
+        .await
+        .clients
+        .insert("all".into(), consumer(tx_all, subs_all, None));
 
     let payload = serde_json::json!({"type": "record", "action": "create", "collection": "posts"});
     let sent = broadcast_to_collection(&hub, "posts", &payload).await;
@@ -254,19 +236,21 @@ async fn broadcast_to_collection_only_reaches_subscribers() {
 
 #[tokio::test]
 async fn broadcast_record_wraps_payload() {
+    let conn = memory_conn();
+    add_collection(&conn, "posts", "");
+    grant_role(&conn, "u1", "posts", "viewer");
+    let auth = ws_auth(&conn, "u1", "u1@example.com");
     let hub = new_ws_hub();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut subs = std::collections::HashMap::new();
     subs.insert("posts".to_string(), None);
-    hub.write().await.clients.insert(
-        "c".into(),
-        WSConsumer {
-            sender: tx,
-            subs: std::sync::Mutex::new(subs),
-        },
-    );
+    hub.write()
+        .await
+        .clients
+        .insert("c".into(), consumer(tx, subs, Some(auth)));
     let rec = serde_json::json!({"id": "r1"});
-    broadcast_record(&hub, "posts", "update", &rec).await;
+    let subscribers = subscription_snapshot(&hub, "posts").await;
+    broadcast_record(&subscribers, &conn, "posts", "update", &rec);
     let msg = rx.recv().await.unwrap();
     let Message::Text(text) = msg else {
         panic!("expected text")
@@ -280,20 +264,22 @@ async fn broadcast_record_wraps_payload() {
 
 #[tokio::test]
 async fn broadcast_record_change_includes_old_record() {
+    let conn = memory_conn();
+    add_collection(&conn, "posts", "");
+    grant_role(&conn, "u1", "posts", "viewer");
+    let auth = ws_auth(&conn, "u1", "u1@example.com");
     let hub = new_ws_hub();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut subs = std::collections::HashMap::new();
     subs.insert("posts".to_string(), None);
-    hub.write().await.clients.insert(
-        "c".into(),
-        WSConsumer {
-            sender: tx,
-            subs: std::sync::Mutex::new(subs),
-        },
-    );
+    hub.write()
+        .await
+        .clients
+        .insert("c".into(), consumer(tx, subs, Some(auth)));
     let rec = serde_json::json!({"id": "r1", "data": {"v": 2}});
     let old = serde_json::json!({"id": "r1", "data": {"v": 1}});
-    broadcast_record_change(&hub, "posts", "update", &rec, Some(&old)).await;
+    let subscribers = subscription_snapshot(&hub, "posts").await;
+    broadcast_record_change(&subscribers, &conn, "posts", "update", &rec, Some(&old));
     let msg = rx.recv().await.unwrap();
     let Message::Text(text) = msg else {
         panic!("expected text")
@@ -301,4 +287,89 @@ async fn broadcast_record_change_includes_old_record() {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["oldRecord"]["data"]["v"], 1);
     assert_eq!(v["record"]["data"]["v"], 2);
+}
+
+#[tokio::test]
+async fn broadcast_record_denies_unauthenticated_and_unauthorized_clients() {
+    let conn = memory_conn();
+    add_collection(&conn, "posts", "");
+    grant_role(&conn, "viewer", "posts", "viewer");
+
+    let hub = new_ws_hub();
+    let mut subs = std::collections::HashMap::new();
+    subs.insert("posts".to_string(), None);
+
+    let (tx_anon, mut rx_anon) = mpsc::unbounded_channel();
+    let (tx_denied, mut rx_denied) = mpsc::unbounded_channel();
+    let (tx_allowed, mut rx_allowed) = mpsc::unbounded_channel();
+    {
+        let mut guard = hub.write().await;
+        guard
+            .clients
+            .insert("anon".into(), consumer(tx_anon, subs.clone(), None));
+        guard.clients.insert(
+            "denied".into(),
+            consumer(
+                tx_denied,
+                subs.clone(),
+                Some(ws_auth(&conn, "denied", "denied@example.com")),
+            ),
+        );
+        guard.clients.insert(
+            "allowed".into(),
+            consumer(
+                tx_allowed,
+                subs,
+                Some(ws_auth(&conn, "viewer", "viewer@example.com")),
+            ),
+        );
+    }
+
+    let rec = serde_json::json!({"id": "r1"});
+    let sent = broadcast_for_test(&hub, &conn, "posts", "create", &rec, None).await;
+    assert_eq!(sent, 1);
+    assert!(rx_allowed.recv().await.is_some());
+    assert!(rx_anon.try_recv().is_err());
+    assert!(rx_denied.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn broadcast_record_applies_collection_row_rules_per_recipient() {
+    let conn = memory_conn();
+    add_collection(&conn, "posts", "owner = @request.auth.id");
+    grant_role(&conn, "u1", "posts", "viewer");
+    grant_role(&conn, "u2", "posts", "viewer");
+
+    let hub = new_ws_hub();
+    let mut subs = std::collections::HashMap::new();
+    subs.insert("posts".to_string(), None);
+    let (tx1, mut rx1) = mpsc::unbounded_channel();
+    let (tx2, mut rx2) = mpsc::unbounded_channel();
+    {
+        let mut guard = hub.write().await;
+        guard.clients.insert(
+            "u1".into(),
+            consumer(
+                tx1,
+                subs.clone(),
+                Some(ws_auth(&conn, "u1", "u1@example.com")),
+            ),
+        );
+        guard.clients.insert(
+            "u2".into(),
+            consumer(tx2, subs, Some(ws_auth(&conn, "u2", "u2@example.com"))),
+        );
+    }
+
+    let rec = serde_json::json!({"id": "r1", "data": {"owner": "u1"}});
+    let sent = broadcast_for_test(&hub, &conn, "posts", "create", &rec, None).await;
+    assert_eq!(sent, 1);
+    assert!(rx1.recv().await.is_some());
+    assert!(rx2.try_recv().is_err());
+
+    let rec = serde_json::json!({"id": "r2", "data": {"owner": "u2"}});
+    let sent = broadcast_for_test(&hub, &conn, "posts", "create", &rec, None).await;
+    assert_eq!(sent, 1);
+    assert!(rx2.recv().await.is_some());
+    assert!(rx1.try_recv().is_err());
 }

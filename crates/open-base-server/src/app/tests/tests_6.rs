@@ -8,7 +8,7 @@ async fn test_notification_mark_read() {
     let body = serde_json::json!({"title": "Read Me", "type": "info"});
     let (status, value) =
         request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let id = value["id"].as_str().unwrap().to_string();
 
     let (status, value) = request(
@@ -35,7 +35,7 @@ async fn test_notification_delete() {
     let body = serde_json::json!({"title": "To Delete", "type": "info"});
     let (status, value) =
         request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     let id = value["id"].as_str().unwrap().to_string();
 
     let (status, _) = request(
@@ -73,11 +73,11 @@ async fn test_notification_clear() {
 
     let body = serde_json::json!({"title": "N1", "type": "info"});
     let (status, _) = request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let body = serde_json::json!({"title": "N2", "type": "info"});
     let (status, _) = request(&app, "POST", "/api/notifications", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let (status, _) = request(&app, "DELETE", "/api/notifications", Some(&token), None).await;
     assert_eq!(status, StatusCode::OK);
@@ -110,7 +110,7 @@ async fn test_log_create() {
     let body =
         serde_json::json!({"level": "info", "message": "test log", "meta": "{\"key\":\"val\"}"});
     let (status, value) = request(&app, "POST", "/api/logs", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
     assert_eq!(value["message"], "test log");
     assert_eq!(value["level"], "info");
     assert!(!value["id"].as_str().unwrap_or("").is_empty());
@@ -124,7 +124,7 @@ async fn test_log_list() {
     for i in 0..3 {
         let body = serde_json::json!({"level": "info", "message": format!("log {i}")});
         let (status, _) = request(&app, "POST", "/api/logs", Some(&token), Some(body)).await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::CREATED);
     }
 
     let (status, value) = get_json(&app, "/api/logs", Some(&token)).await;
@@ -154,7 +154,7 @@ async fn test_log_clear() {
 
     let body = serde_json::json!({"level": "info", "message": "test"});
     let (status, _) = request(&app, "POST", "/api/logs", Some(&token), Some(body)).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CREATED);
 
     let (status, _) = request(&app, "DELETE", "/api/logs", Some(&token), None).await;
     assert_eq!(status, StatusCode::OK);

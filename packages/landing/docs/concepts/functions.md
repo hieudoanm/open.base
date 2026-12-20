@@ -1,61 +1,62 @@
 # Edge functions
 
-OpenBase embeds a JavaScript runtime ([QuickJS](https://bellard.org/quickjs/))
-directly in the server binary — no Node, Deno, or sidecar required. Functions
-are stored in the database and executed synchronously per invocation.
+OpenBase embeds a QuickJS JavaScript runtime in the server binary — no Node,
+Deno or sidecar. Functions are useful extensions rather than untrusted arbitrary
+compute: every host capability is explicit and deny-by-default.
 
-## How it works
+## Execution model
 
-1. An admin stores a function: a name plus JavaScript source.
-2. Anyone can invoke it with `POST /api/functions/{name}` and an arbitrary JSON
-   `input`.
-3. The runtime evaluates the source, calls `handler(ctx)` (or `main(ctx)` as a
-   fallback), and returns the handler's return value as `{ "result": ... }`.
-
-The handler receives a single context object:
-
-```json
-{
-  "input": { "...": "whatever the caller sent" },
-  "auth": { "user_id": "...", "email": "..." } // or null
-}
-```
-
-Send a `Bearer` token with the invoke request to populate `auth`; without one,
-`auth` is `null`.
+An admin stores JavaScript source. Invocation evaluates it in a fresh QuickJS
+runtime and calls `handler(ctx)` or `main(ctx)`:
 
 ```js
-function handler(ctx) {
-  if (!ctx.auth) return { error: 'sign in required' };
-  return { hello: ctx.input.name ?? 'world', by: ctx.auth.email };
+function handler({ input, auth }) {
+  return { input, user: auth?.email ?? null };
 }
 ```
 
-## Sandbox
+Each invocation gets memory/stack limits, a wall-clock interrupt timeout, no
+filesystem/process access and no ambient network. Results must be JSON
+serializable. Invocation policy is per function: `public`, `authenticated` or
+`admin`.
 
-Each invocation gets a fresh QuickJS runtime and context:
+Functions can run synchronously or in the background:
 
-- **No I/O** — no `fetch`, filesystem, sockets, or process access.
-- **No timers** — `setTimeout`/`setInterval` are absent; execution is
-  synchronous and must terminate.
-- **Memory & stack caps** — 64 MiB heap, 8 MiB stack per invocation.
-- **JSON only** — the return value must be JSON-serializable; functions,
-  `undefined`, and cyclic objects are not supported.
+- `POST /api/functions/{name}` waits for the result.
+- `POST /api/functions/{name}/async` returns an invocation id immediately.
+- Logs record status, input, result/error, duration and caller.
 
-JS exceptions and infinite loops surface as `400` errors (the runtime aborts the
-evaluation). Treat functions as pure compute — validation, transforms, pricing
-rules, feature flags — not as a place for side effects.
+## Controlled host bindings
 
-## Managing functions
+Capabilities are configured on the function:
 
-CRUD is admin-only (`_permissions` `admin` role on `*`):
+- `allow_fetch` + `fetch_hosts` — restricted outbound HTTP(S).
+- `allow_write` — record/cache/storage mutation operations.
+- `allow_secrets` — plaintext secret lookup.
 
-| Method   | Path                 | Purpose               |
-| -------- | -------------------- | --------------------- |
-| `GET`    | `/api/functions`     | list stored functions |
-| `POST`   | `/api/functions`     | create or replace     |
-| `DELETE` | `/api/functions/{n}` | delete                |
-| `POST`   | `/api/functions/{n}` | invoke (any caller)   |
+When enabled, the runtime exposes:
 
-See the [API reference](../api-reference/functions.md) for request/response
-shapes.
+```js
+openbase.records.list /
+  get /
+  create /
+  update /
+  delete openbase.collections.list /
+  get;
+openbase.cache.get / set / delete openbase.secrets.get;
+openbase.storage.list / read / write / delete fetch(url, options);
+```
+
+Host operations execute inside the Rust sandbox boundary. Fetch only permits
+credential-free HTTP(S) URLs, enforces the host allowlist, uses a 10-second
+timeout and caps responses at 1 MiB. Secrets never become visible merely because
+JavaScript is stored in the database — the function must explicitly have the
+secrets capability.
+
+## Appropriate uses
+
+Good fits include validation/enrichment, webhook adaptation, small workflow
+automation, cache/storage coordination and internal API composition. It is not a
+replacement for a full TypeScript/npm edge runtime: there are no npm imports,
+timers or unbounded network access. That constraint is deliberate and keeps the
+single-binary security/operations model simple.

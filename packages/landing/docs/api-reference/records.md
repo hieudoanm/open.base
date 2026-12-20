@@ -11,14 +11,14 @@ List records with pagination and search.
 
 **Query**
 
-| Param      | Default | Range                          |
-| ---------- | ------- | ------------------------------ |
-| `page`     | `1`     | ≥ 1                            |
-| `per_page` | `20`    | `1..=100`                      |
-| `search`   | `""`    | substring match on record data |
-| `filter`   | —       | PocketBase-style expression    |
-| `sort`     | —       | comma-separated fields         |
-| `expand`   | —       | comma-separated relations      |
+| Param      | Default | Range                                        |
+| ---------- | ------- | -------------------------------------------- |
+| `page`     | `1`     | ≥ 1                                          |
+| `per_page` | `20`    | `1..=100`                                    |
+| `search`   | `""`    | FTS5 full-text search over indexed text/data |
+| `filter`   | —       | PocketBase-style expression                  |
+| `sort`     | —       | comma-separated fields                       |
+| `expand`   | —       | comma-separated relations                    |
 
 **`filter`** — expression over record fields and `@request.auth.*`:
 
@@ -35,9 +35,14 @@ contains), `&&`, `||`, `!`, parentheses. Literals: `'str'`, numbers,
 **`sort`** — `field,-other`: `-` prefix = descending; missing values sort last.
 e.g. `sort=-created,title`.
 
-**`expand`** — fetches related records. A field whose value is `"collection:id"`
-(or a bare id when a collection shares the field name) is expanded into
-`data.expand_<field>` with the target record.
+**`search`** — when the collection has schema text fields, OpenBase maintains a
+SQLite FTS5 index and evaluates the query with ranked full-text matching. It
+falls back to the legacy substring scan for schemaless/non-indexable data.
+
+**`expand`** — fetches related records. Fields declared with
+`{"type":"relation","relation":"target"}` are validated against the target
+collection and expanded into `data.expand_<field>`; legacy `"collection:id"`
+values remain supported.
 
 **Response `200`**
 
@@ -59,8 +64,9 @@ Create a record.
 { "id": "optional-custom-id", "data": { "title": "Hello", "views": 0 } }
 ```
 
-`data` is validated against the collection schema (required fields, types). `id`
-may be omitted (UUID generated).
+`data` is validated against the collection schema. Defaults are applied first,
+then required fields, types, relation targets, unique values and field-level
+write rules are enforced. `id` may be omitted (UUID generated).
 
 **Response `201`** — the created `Record`.
 
@@ -72,16 +78,21 @@ Fetch one record. `404` if missing.
 
 ## `PATCH /api/collections/{name}/records/{id}`
 
-**Replaces** the record's `data` object wholesale (not a merge) and re-validates
-against the full schema — send the complete object.
-
-**Body**
+**Partially merges** fields into the existing `data` object. Nested objects are
+merged recursively; omitted fields are preserved.
 
 ```json
 { "data": { "views": 10 } }
 ```
 
-Fires `record.update` webhook.
+## `PUT /api/collections/{name}/records/{id}`
+
+**Replaces** the complete `data` document and revalidates the full schema. Use
+`PUT` when the client intentionally owns the whole object; use `PATCH` for
+normal partial edits.
+
+Both operations enforce schema validation, unique constraints, relation targets
+and field write rules, and fire `record.update` webhooks.
 
 ## `DELETE /api/collections/{name}/records/{id}`
 

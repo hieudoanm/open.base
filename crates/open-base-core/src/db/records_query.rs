@@ -4,7 +4,8 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use super::records::list_records;
-use super::schema::build_search_clause;
+use crate::db::search_clause;
+
 use crate::models::*;
 
 /// List records with optional PB-style `filter` expression and `sort` spec.
@@ -30,13 +31,15 @@ pub fn list_records_query(
 
     // Fetch every row (optionally pre-filtered by the cheap SQL `search`
     // clause), then apply the expression filter, sort and paginate in memory.
-    let (where_clause, params_list) = if let Some((clause, words)) = build_search_clause(search) {
-        (format!(" WHERE {clause}"), words)
-    } else {
-        (String::new(), Vec::new())
-    };
+    let (where_clause, params_list) =
+        if let Some((clause, words)) = search_clause(conn, collection, search)? {
+            (format!(" WHERE {clause}"), words)
+        } else {
+            (String::new(), Vec::new())
+        };
     let sql = format!(
-        "SELECT id, data, created_at, updated_at FROM \"_data_{collection}\"{where_clause}"
+        "SELECT id, data, created_at, updated_at FROM {}{where_clause}",
+        super::schema::data_table_ident(collection)
     );
     let mut stmt = conn
         .prepare(&sql)

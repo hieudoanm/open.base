@@ -95,7 +95,10 @@ pub fn update_collection_rules(
 pub fn delete_collection(conn: &Connection, name: &str) -> Result<()> {
     conn.execute("DELETE FROM _collections WHERE name = ?1", params![name])
         .map_err(|e| AppError::Internal(e.to_string()))?;
-    let sql = format!("DROP TABLE IF EXISTS \"_data_{name}\"");
+    let sql = format!(
+        "DROP TABLE IF EXISTS {}",
+        super::schema::data_table_ident(name)
+    );
     conn.execute(&sql, [])
         .map_err(|e| AppError::Internal(e.to_string()))?;
     Ok(())

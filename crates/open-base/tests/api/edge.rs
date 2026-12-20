@@ -85,7 +85,7 @@ async fn test_typed_collection_schema() {
             json!({"name": "articles", "schema": r#"{"title": "string", "views": "integer", "published": "boolean", "tags?": "array"}"#}),
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
 
     // missing required field → 400
     let r = svr
@@ -107,7 +107,7 @@ async fn test_typed_collection_schema() {
         .await;
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 
-    // valid record → 200
+    // valid record → 201
     let r = svr
         .post_auth(
             "/api/collections/articles/records",
@@ -115,7 +115,7 @@ async fn test_typed_collection_schema() {
             json!({"data": {"title": "hello", "views": 10, "published": true}}),
         )
         .await;
-    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.status(), StatusCode::CREATED);
 }
 
 #[tokio::test]
@@ -160,19 +160,19 @@ async fn test_functions_crud_and_invoke() {
     let r = svr.get_auth("/api/functions", &pleb).await;
     assert_eq!(r.status(), StatusCode::FORBIDDEN);
 
-    // invoke without auth → works, auth is null
+    // default policy is authenticated → anonymous invocation is rejected
     let r = svr
         .post("/api/functions/double", json!({"input": {"n": 21}}))
+        .await;
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+
+    // invoke with auth → auth context visible
+    let r = svr
+        .post_auth("/api/functions/double", &admin, json!({"input": {"n": 21}}))
         .await;
     assert_eq!(r.status(), StatusCode::OK);
     let v = r.json::<Value>().await.unwrap();
     assert_eq!(v["result"]["value"], 42);
-
-    // invoke with auth → auth context visible
-    let r = svr
-        .post_auth("/api/functions/double", &admin, json!({"input": {"n": 1}}))
-        .await;
-    assert_eq!(r.status(), StatusCode::OK);
 
     // function returning auth info
     svr.post_auth(
@@ -199,7 +199,9 @@ async fn test_functions_crud_and_invoke() {
         json!({"name": "bad", "code": "function handler() { throw new Error('boom'); }"}),
     )
     .await;
-    let r = svr2.post("/api/functions/bad", json!({"input": {}})).await;
+    let r = svr2
+        .post_auth("/api/functions/bad", &admin2, json!({"input": {}}))
+        .await;
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 
     // missing function → 404
