@@ -199,9 +199,6 @@ pub fn clear_user_otp(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Inserts a user without a usable password (OAuth/OTP-only accounts).
-/// `password` is stored empty; password login simply cannot succeed.
-
 /// Grants global admin to the very first account in a fresh deployment.
 ///
 /// The mutation is one atomic `INSERT ... SELECT`: concurrent first-user
@@ -221,6 +218,8 @@ pub fn bootstrap_first_user_admin(conn: &Connection, user_id: &str) -> Result<bo
     Ok(changed == 1)
 }
 
+/// Inserts a user without a usable password (OAuth/OTP-only accounts).
+/// `password` is stored empty; password login simply cannot succeed.
 pub fn insert_user_no_password(conn: &Connection, id: &str, email: &str) -> Result<()> {
     let now = Utc::now().to_rfc3339();
     conn.execute(

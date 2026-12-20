@@ -44,7 +44,7 @@ fn stable_user_uuid(user_id: &str) -> uuid::Uuid {
 }
 
 fn credential_key(id: &webauthn_rs::prelude::CredentialID) -> String {
-    hex::encode(id.as_ref())
+    hex::encode(id.as_slice())
 }
 
 fn decode_passkeys(records: &[PasskeyRecord]) -> Vec<Passkey> {

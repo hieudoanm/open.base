@@ -3,3 +3,6 @@ packages:
   - 'crates/open-base-sdk'
 
 minimumReleaseAge: 0
+
+allowBuilds:
+  wasm-pack: true
