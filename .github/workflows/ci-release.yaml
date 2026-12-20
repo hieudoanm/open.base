@@ -1,25 +1,23 @@
-name: CI
+name: CI / Release
 
 on:
-  push:
-    branches:
-      - master
-  pull_request:
-    branches:
-      - master
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: false
+        default: latest
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     name: Release
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -50,12 +48,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          git push origin :refs/tags/latest || true
+          gh release delete ${{ inputs.tag }} --yes --cleanup-tag || true
+          git push origin :refs/tags/${{ inputs.tag }} || true
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3.1.0
         with:
-          tag_name: latest
-          name: OpenBase (latest)
+          tag_name: ${{ inputs.tag }}
+          name: OpenBase (${{ inputs.tag }})
           body_path: RELEASE.md
           files: dist/*
