@@ -6,3 +6,8 @@ minimumReleaseAge: 0
 
 allowBuilds:
   wasm-pack: true
+
+overrides:
+  # @tailwindcss/typography pins postcss-selector-parser@6.0.10 exactly;
+  # force the security-patched 6.1.x line.
+  postcss-selector-parser: 6.1.6
