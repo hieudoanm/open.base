@@ -10,4 +10,4 @@ allowBuilds:
 overrides:
   # @tailwindcss/typography pins postcss-selector-parser@6.0.10 exactly;
   # force the security-patched 6.1.x line.
-  postcss-selector-parser: 6.1.6
+  postcss-selector-parser: 7.2.1
