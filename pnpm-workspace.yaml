@@ -11,3 +11,7 @@ overrides:
   # @tailwindcss/typography pins postcss-selector-parser@6.0.10 exactly;
   # force the security-patched 6.1.x line.
   postcss-selector-parser: 7.2.1
+  tar@<8.0.2: ^8.0.2
+
+patchedDependencies:
+  wasm-pack@0.15.2: patches/wasm-pack@0.15.2.patch

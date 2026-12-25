@@ -1,0 +1,36 @@
+diff --git a/binary.js b/binary.js
+index 7df256bc4612abd5a016258d37c4382d08929488..82b074131d556948f949e33c11c03b3806f32df4 100644
+--- a/binary.js
++++ b/binary.js
+@@ -69,11 +69,14 @@ const httpsGetFollow = (url, maxRedirects = 5) => new Promise((resolve, reject)
+ 
+ const downloadAndExtract = async (url, installDirectory) => {
+   const stream = await httpsGetFollow(url);
+-  await new Promise((resolve, reject) => {
+-    stream
+-      .pipe(tar.x({ strip: 1, C: installDirectory }))
+-      .on("finish", resolve)
+-      .on("error", reject);
++  const chunks = [];
++  for await (const chunk of stream) {
++    chunks.push(Buffer.from(chunk));
++  }
++  await tar.x({
++    input: Buffer.concat(chunks),
++    strip: 1,
++    C: installDirectory,
+   });
+ };
+ 
+diff --git a/package.json b/package.json
+index 36faaad33cc6673fc75f409282d379662dc358ba..fba68a48b24af4d817264ed7501b9ffe58296f32 100644
+--- a/package.json
++++ b/package.json
+@@ -38,6 +38,6 @@
+     "node": ">=16"
+   },
+   "dependencies": {
+-    "tar": "^7.5.3"
++    "tar": "^8.0.2"
+   }
+ }
