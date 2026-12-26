@@ -183,7 +183,7 @@ settings:
 
 overrides:
   postcss-selector-parser: 7.2.1
-  tar@<8.0.2: ^8.0.2
+  tar@<8.0.2: 8.2.1
 
 patchedDependencies:
   wasm-pack@0.15.2: 81cc6875dc4d6a2395a74551ce2d62ba642932adcec1771d74207fcdc8892799
