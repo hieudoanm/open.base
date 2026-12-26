@@ -21,3 +21,57 @@ browsers/
 
 # tracers
 .tracers/cache/
+
+# Node / pnpm / Turborepo / Next.js
+coverage/
+out/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+pnpm-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Rust / Cargo
+target/
+*.profraw
+*.profdata
+
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# Android / Gradle / Kotlin
+.gradle/
+.kotlin/
+.cxx/
+local.properties
+*.iml
+.idea/
+*.keystore
+*.jks
+
+# Native build outputs (.NET / Swift)
+bin/
+obj/
+.build/
+*.user
+*.suo
+
+# Test artifacts
+test-results/
+playwright-report/
+
+# Vercel
+.vercel
+
+# OS files
+Thumbs.db
