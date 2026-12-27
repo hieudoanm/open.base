@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ReactElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -46,8 +46,9 @@ describe('misc app files', () => {
 
   it('renders not-found', async () => {
     const mod = await import('../not-found');
-    const el = mod.default({} as never) as ReactElement;
-    expect(renderToStaticMarkup(el).length).toBeGreaterThan(0);
+    expect(
+      renderToStaticMarkup(createElement(mod.default as never)).length
+    ).toBeGreaterThan(0);
   });
 
   it('renders layout', async () => {

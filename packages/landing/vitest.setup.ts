@@ -6,7 +6,7 @@ if (!('IntersectionObserver' in globalThis)) {
     unobserve() {}
     disconnect() {}
   }
-  (globalThis as never).IntersectionObserver = IO;
+  (globalThis as Record<string, unknown>).IntersectionObserver = IO;
 }
 if (!('ResizeObserver' in globalThis)) {
   class RO {
@@ -14,7 +14,7 @@ if (!('ResizeObserver' in globalThis)) {
     unobserve() {}
     disconnect() {}
   }
-  (globalThis as never).ResizeObserver = RO;
+  (globalThis as Record<string, unknown>).ResizeObserver = RO;
 }
 if (typeof window !== 'undefined' && !window.matchMedia) {
   window.matchMedia = ((query: string) => ({
