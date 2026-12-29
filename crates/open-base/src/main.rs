@@ -4,6 +4,8 @@
 //! server on stdio; `open-base db …` converts DBML files. The servers share the
 //! same SQLite database.
 
+mod figlet;
+
 mod db;
 
 use std::io::Write;
@@ -91,6 +93,7 @@ fn kv_args(args: &[String]) -> Option<(String, u16)> {
 
 #[tokio::main]
 async fn main() {
+    eprintln!("{}", figlet::self_banner());
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
