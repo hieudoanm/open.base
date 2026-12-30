@@ -17,6 +17,10 @@ everything persists to one SQLite file.
 
 ![OpenBase demo](assets/demo/gif/demo.gif)
 
+| Sign in                                                              | Collections                                                                              |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| ![Admin dashboard sign-in](assets/screenshots/00-dashboard-dark.png) | ![Collections with schema and record tables](assets/screenshots/01-collections-dark.png) |
+
 Inspired by [PocketBase](https://pocketbase.io/) and
 [Supabase](https://supabase.com/), rebuilt as a Cargo workspace.
 
