@@ -1,13 +1,15 @@
 # OpenBase
 
-[![CI](https://github.com/hieudoanm/open.base/actions/workflows/ci.yaml/badge.svg?branch=master)](https://github.com/hieudoanm/open.base/actions/workflows/ci.yaml?branch=master) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/hieudoanm/open.base/actions/workflows/ci.yaml/badge.svg?branch=master)](https://github.com/hieudoanm/open.base/actions/workflows/ci.yaml?branch=master)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Topics: `baaas`, `backend-as-a-service`, `rust`, `sqlite`, `axum`, `mcp`, `self-hosted`
+Topics: `baaas`, `backend-as-a-service`, `rust`, `sqlite`, `axum`, `mcp`,
+`self-hosted`
 
-**Back-end as a Service** — a single Rust binary that gives you
-auth, a dynamic database, file storage, realtime, webhooks, cron jobs,
-encrypted secrets, pub/sub, an admin dashboard and an MCP server. No Docker,
-no external services: everything persists to one SQLite file.
+**Back-end as a Service** — a single Rust binary that gives you auth, a dynamic
+database, file storage, realtime, webhooks, cron jobs, encrypted secrets,
+pub/sub, an admin dashboard and an MCP server. No Docker, no external services:
+everything persists to one SQLite file.
 
 ![OpenBase — a Back-end as a Service](assets/branding/png/og.png)
 
@@ -41,8 +43,9 @@ Inspired by [PocketBase](https://pocketbase.io/) and
 | MCP server            | `open-base mcp serve`             | Expose collections/records + DBML tools as MCP tools over stdio; `--kv` proxies a remote KV listener                                                                                                                                                                                                |
 | DBML                  | `open-base db`, `/api/dbml/*`     | Convert [DBML](https://dbml.dbdiagram.io) schemas to PostgreSQL DDL, Mermaid ER diagrams and SVG — CLI subcommand, REST API and MCP tools                                                                                                                                                           |
 
-Full documentation lives at [`/docs`](https://hieudoanm.github.io/open.base/docs/) on the
-landing site (source: [`packages/landing/docs/`](packages/landing/docs/README.md)) —
+Full documentation lives at
+[`/docs`](https://hieudoanm.github.io/open.base/docs/) on the landing site
+(source: [`packages/landing/docs/`](packages/landing/docs/README.md)) —
 concepts, API reference, and deployment guides.
 
 ## Get Started
@@ -88,8 +91,8 @@ open-base mcp serve
 Tools: `open_base_health`, `open_base_collections_list/create/delete`,
 `open_base_records_list/get/create/update/delete`, `open_base_export`,
 `open_base_import`, `open_base_dbml_sql/mermaid/svg/parse` — all backed by the
-same SQLite database as the HTTP API (the DBML tools are stateless
-conversions and need no database).
+same SQLite database as the HTTP API (the DBML tools are stateless conversions
+and need no database).
 
 `open-base mcp serve --kv HOST:PORT` instead proxies a remote `open-base kv`
 listener, exposing `open_base_kv_*` tools (ping/set/get/del/keys/ttl/expire)
@@ -135,34 +138,6 @@ Speaks a Redis-style inline protocol (`SET`/`GET`/`DEL`/`KEYS`/`EXPIRE`/`TTL`,
 | `JWT_SECRET`            | dev value      | JWT signing secret — **set in production**            |
 | `OPEN_BASE_SECRETS_KEY` | generated      | AES-256 key for the secrets vault                     |
 
-## Repository layout
-
-```text
-Cargo.toml                  # workspace manifest
-crates/
-  open-base-core/             # SQLite storage, migrations, shared models
-  open-base-server/           # HTTP API + all BaaS features + embedded dashboard
-  open-base-mcp/              # MCP stdio server (JSON-RPC 2.0)
-  open-base-kv/               # key-value store + Redis-style TCP protocol
-  open-base-dbml/             # DBML parser and SQL/Mermaid/SVG generators
-  open-base-sdk/              # Rust client SDK (auth, records, files, realtime…)
-  open-base/                  # thin binary: arg parsing, serve / kv / mcp serve
-packages/
-  app/                      # @open-base/app — live demo SPA over @open-base/sdk (wasm)
-  landing/                  # Next.js landing + docs site → GitHub Pages
-```
-
-## Commands
-
-```bash
-cargo build                  # debug build of the whole workspace
-cargo build --release -p open-base
-cargo test                   # unit + integration tests (404 tests)
-cargo clippy --workspace --all-targets
-cargo fmt --all
-make all                     # fmt-check + clippy + test + build
-```
-
 ## Comparison with PocketBase
 
 | PocketBase                                        | OpenBase                                                                                                                                                                                                                       |
@@ -182,9 +157,9 @@ make all                     # fmt-check + clippy + test + build
 | Email/OTP, OAuth2, MFA                            | Password reset + email verification + OTP + TOTP MFA + OAuth2 (Google/GitHub/GitLab/Discord) + token refresh                                                                                                                   |
 | Backups via `cp -r pb_data`                       | `GET /api/backup` + scheduled snapshots via `backup_schedule` setting                                                                                                                                                          |
 
-Extra vs PocketBase: Redis-style cache (REST + TCP KV protocol), pub/sub topics, notification and
-request-log feeds, encrypted secrets vault, import/export JSON snapshots,
-rate limiting, and a built-in MCP server.
+Extra vs PocketBase: Redis-style cache (REST + TCP KV protocol), pub/sub topics,
+notification and request-log feeds, encrypted secrets vault, import/export JSON
+snapshots, rate limiting, and a built-in MCP server.
 
 ## License
 
