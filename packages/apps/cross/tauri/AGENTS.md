@@ -34,6 +34,7 @@ npm run lint         # eslint (eslint-config-next core-web-vitals + TS)
 npm run format       # prettier --write
 npm run typecheck    # tsc --noEmit
 npm test             # vitest run (src/**/*.test.ts)
+pnpm e2e:screenshots  # capture production screenshots into screenshots/ (run `pnpm build` first)
 ```
 
 Requires a running server: `open-base serve` on `:8090` (override with
