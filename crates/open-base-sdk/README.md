@@ -1,14 +1,15 @@
 # /sdk
 
-Rust client SDK for the [OpenBase](../../README.md) BaaS — auth, collections
-and records, file buckets, realtime (WebSocket + presence), feature flags,
-edge functions, batch requests and `GET /api/health`.
+Rust client SDK for the [OpenBase](../../README.md) BaaS — auth, collections and
+records, file buckets, realtime (WebSocket + presence), feature flags, edge
+functions, batch requests and `GET /api/health`.
 
 One crate, two consumers:
 
 - **Rust** — async client for native targets _and_ `wasm32-unknown-unknown`
 - **JavaScript** — the same code compiled to WebAssembly and consumed through
-  this package (`@open-base/sdk`) by `packages/apps/web` and any bundler/Node ≥22
+  this package (`@open-base/sdk`) by `packages/apps/cross/tauri` and any
+  bundler/Node ≥22
 
 ## Rust usage
 
@@ -55,8 +56,8 @@ async fn main() -> open_base_sdk::Result<()> {
 cargo build -p open-base-sdk --target wasm32-unknown-unknown
 ```
 
-The crate exports `#[wasm_bindgen]` classes (see `src/js.rs`) mirroring the
-old TypeScript SDK surface. Build the JS bundle with `wasm-pack` (see
+The crate exports `#[wasm_bindgen]` classes (see `src/js.rs`) mirroring the old
+TypeScript SDK surface. Build the JS bundle with `wasm-pack` (see
 [JavaScript usage](#javascript-usage)).
 
 ## JavaScript usage

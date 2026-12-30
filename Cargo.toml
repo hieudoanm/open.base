@@ -9,6 +9,9 @@ members = [
     "crates/open-base-sdk",
     "crates/open-base",
 ]
+exclude = [
+    "packages/apps/cross/tauri/src-tauri",
+]
 
 [workspace.package]
 version = "0.0.1"

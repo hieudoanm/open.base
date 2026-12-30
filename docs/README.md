@@ -29,11 +29,11 @@ Delivery roadmap
 
 ## 1. Product vision
 
-OpenBase is a single-binary Backend-as-a-Service in Rust — auth, a
-schema-less document database on SQLite, file buckets, realtime
-(WebSocket + SSE), webhooks, cron jobs, an encrypted secrets vault, cache,
-pub/sub, notifications, an embedded admin dashboard, OpenAPI docs and an
-MCP server. Inspired by PocketBase and Supabase.
+OpenBase is a single-binary Backend-as-a-Service in Rust — auth, a schema-less
+document database on SQLite, file buckets, realtime (WebSocket + SSE), webhooks,
+cron jobs, an encrypted secrets vault, cache, pub/sub, notifications, an
+embedded admin dashboard, OpenAPI docs and an MCP server. Inspired by PocketBase
+and Supabase.
 
 ## 2. Target users
 
@@ -45,10 +45,10 @@ MCP server. Inspired by PocketBase and Supabase.
 
 ## 3. Scope and priorities
 
-- **P0** — HTTP API, auth (JWT), collections/records, admin dashboard,
-  SQLite persistence, MCP server.
-- **P1** — Realtime (WS/SSE), webhooks, cron, secrets vault, KV store,
-  DBML converter, SDK (`@open-base/sdk`), demo app.
+- **P0** — HTTP API, auth (JWT), collections/records, admin dashboard, SQLite
+  persistence, MCP server.
+- **P1** — Realtime (WS/SSE), webhooks, cron, secrets vault, KV store, DBML
+  converter, SDK (`@open-base/sdk`), demo app.
 
 ## 4. Functional requirements
 
@@ -58,7 +58,8 @@ See [`01-requirements.md`](01-requirements.md).
 
 ### Journey A — Spin up a backend
 
-1. `cargo run -p open-base -- serve` (or `docker run … ghcr.io/hieudoanm/open.base`).
+1. `cargo run -p open-base -- serve` (or
+   `docker run … ghcr.io/hieudoanm/open.base`).
 2. Register an admin, create a collection, insert records via REST or MCP.
 
 ### Journey B — Expose to an LLM
@@ -69,14 +70,14 @@ See [`01-requirements.md`](01-requirements.md).
 
 ## 6. Application surface
 
-| Surface             | Purpose                                            |
-| ------------------- | -------------------------------------------------- |
-| `open-base serve`   | HTTP API + embedded admin dashboard + OpenAPI docs |
-| `open-base mcp`     | MCP stdio / streamable-HTTP server                 |
-| `open-base db`      | DBML → SQL / Mermaid / SVG converter               |
-| `open-base kv`      | Redis-style TCP key-value listener                 |
-| `packages/landing`  | Marketing + `/docs` site → GitHub Pages            |
-| `packages/apps/web` | Live demo SPA exercising `@open-base/sdk`          |
+| Surface                     | Purpose                                            |
+| --------------------------- | -------------------------------------------------- |
+| `open-base serve`           | HTTP API + embedded admin dashboard + OpenAPI docs |
+| `open-base mcp`             | MCP stdio / streamable-HTTP server                 |
+| `open-base db`              | DBML → SQL / Mermaid / SVG converter               |
+| `open-base kv`              | Redis-style TCP key-value listener                 |
+| `packages/landing`          | Marketing + `/docs` site → GitHub Pages            |
+| `packages/apps/cross/tauri` | Live demo SPA exercising `@open-base/sdk`          |
 
 ## 7. Technical architecture
 
@@ -101,7 +102,8 @@ See [`09-testing-strategy.md`](09-testing-strategy.md).
 
 ## 12. Deployment
 
-See [`11-deployment.md`](11-deployment.md) and [`12-operations.md`](12-operations.md).
+See [`11-deployment.md`](11-deployment.md) and
+[`12-operations.md`](12-operations.md).
 
 ## 13. Contributing
 

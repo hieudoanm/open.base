@@ -1,11 +1,11 @@
 # AGENTS.md — open-base-sdk
 
-Rust client SDK for the OpenBase BaaS — published to JS as `@open-base/sdk`
-via the `#[wasm_bindgen]` facade in `src/js.rs` + `package.json`
-(`wasm-pack build` → `pkg/`). It replaced the former TypeScript SDK in
-`packages/sdk` (deleted); keep the JS facade API-compatible (`bz.auth.login`,
-`bz.collection(name)`, `bz.realtime.onMessage`, …) when the HTTP API or
-realtime protocol changes. See the root [`AGENTS.md`](../../AGENTS.md).
+Rust client SDK for the OpenBase BaaS — published to JS as `@open-base/sdk` via
+the `#[wasm_bindgen]` facade in `src/js.rs` + `package.json` (`wasm-pack build`
+→ `pkg/`). It replaced the former TypeScript SDK in `packages/sdk` (deleted);
+keep the JS facade API-compatible (`bz.auth.login`, `bz.collection(name)`,
+`bz.realtime.onMessage`, …) when the HTTP API or realtime protocol changes. See
+the root [`AGENTS.md`](../../AGENTS.md).
 
 ## Layout
 
@@ -45,18 +45,18 @@ cargo test -p open-base-sdk   # native only (tests are cfg'd out on wasm)
   runtime); WASM uses `web-sys` `fetch`/`WebSocket` (Node ≥22 and browsers).
   Transport lives in `src/http/transport_{native,wasm}.rs`; realtime in
   `src/realtime/{native,wasm}.rs`.
-- JS consumers use the generated `pkg/` bundle (`wasm-pack --target bundler`
-  for Next.js/Vite, `--target nodejs` for plain Node ≥22). The facade lives in
+- JS consumers use the generated `pkg/` bundle (`wasm-pack --target bundler` for
+  Next.js/Vite, `--target nodejs` for plain Node ≥22). The facade lives in
   `src/js.rs` and is `#[cfg(target_arch = "wasm32")]`-gated; verify it with
-  `wasm-bindgen --target nodejs` smoke tests or `pnpm --filter @open-base/app
-build`.
-- Field names match the wire format exactly (snake_case); request-side
-  camelCase conveniences from TS (`perPage`, `currentPassword`) map to
-  snake_case struct fields here — this is idiomatic Rust, not a 1:1 port.
+  `wasm-bindgen --target nodejs` smoke tests or
+  `pnpm --filter @open-base/tauri build`.
+- Field names match the wire format exactly (snake_case); request-side camelCase
+  conveniences from TS (`perPage`, `currentPassword`) map to snake_case struct
+  fields here — this is idiomatic Rust, not a 1:1 port.
 - Token storage is `Arc<RwLock<Option<String>>>` inside `HttpClient` —
   `set_token` is sync and safe to call from `&self` methods.
-- `url_encode` in `records.rs` is the shared `encodeURIComponent` port —
-  reuse it for path segments and query values.
+- `url_encode` in `records.rs` is the shared `encodeURIComponent` port — reuse
+  it for path segments and query values.
 - Errors are explicit `Result<T, OpenBaseError>`; no panics on I/O.
 - JS-facing serialization must stay JSON-compatible
   (`serde_wasm_bindgen::Serializer::json_compatible()` in `to_js`); the default
