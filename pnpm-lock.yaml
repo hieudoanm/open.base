@@ -274,6 +274,9 @@ importers:
       kill-port:
         specifier: 2.0.1
         version: 2.0.1
+      playwright:
+        specifier: 1.66.1
+        version: 1.66.1
       prettier:
         specifier: 3.10.3
         version: 3.10.3
