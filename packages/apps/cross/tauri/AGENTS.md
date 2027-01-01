@@ -2,7 +2,7 @@
 
 `@open-base/app` — live demo SPA for the OpenBase BaaS: Next.js 16 (App Router)
 
-- Tailwind CSS v4 + DaisyUI, powered by `@open-base/sdk` (`workspace:*`) — the
+- Tailwind CSS v4 + DaisyUI, powered by `@open.base/sdk` (`workspace:*`) — the
   Rust SDK in `crates/open-base-sdk` compiled to WASM. See the root
   [`AGENTS.md`](../../../AGENTS.md) and `packages/landing/AGENTS.md` for shared
   conventions.
@@ -40,7 +40,7 @@ pnpm e2e:screenshots  # capture production screenshots into screenshots/ (run `p
 Requires a running server: `open-base serve` on `:8090` (override with
 `NEXT_PUBLIC_OPEN_BASE_URL`). There is no bootstrap superuser — grant admin via
 `POST /api/permissions` (see README for the curl). Run
-`pnpm --filter @open-base/sdk build` (wasm-pack) before `pnpm dev`/`build`.
+`pnpm --filter @open.base/sdk build` (wasm-pack) before `pnpm dev`/`build`.
 
 ## Conventions
 

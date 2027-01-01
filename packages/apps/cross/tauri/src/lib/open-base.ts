@@ -1,6 +1,6 @@
 'use client';
 
-import { OpenBase } from '@open-base/sdk';
+import { OpenBase } from '@open.base/sdk';
 
 const TOKEN_KEY = 'open_base_demo_token';
 const REFRESH_TOKEN_KEY = 'open_base_demo_refresh_token';

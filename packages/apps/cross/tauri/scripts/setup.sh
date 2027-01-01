@@ -32,7 +32,7 @@ say "Installing workspace dependencies (pnpm)"
 (cd "$ROOT_DIR" && pnpm install)
 
 say "Building /sdk"
-pnpm --filter @open-base/sdk run build
+pnpm --filter @open.base/sdk run build
 
 # --- 2. OpenBase binary ------------------------------------------------------
 if [ ! -x "$BINARY" ]; then

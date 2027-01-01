@@ -1,5 +1,5 @@
 /**
- * Types for `@open-base/sdk` — the Rust SDK compiled to WASM.
+ * Types for `@open.base/sdk` — the Rust SDK compiled to WASM.
  *
  * The runtime classes are the `#[wasm_bindgen]` exports generated into
  * `pkg/` by `wasm-pack build`; this file declares the public TypeScript

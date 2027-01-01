@@ -8,7 +8,7 @@ One crate, two consumers:
 
 - **Rust** — async client for native targets _and_ `wasm32-unknown-unknown`
 - **JavaScript** — the same code compiled to WebAssembly and consumed through
-  this package (`@open-base/sdk`) by `packages/apps/cross/tauri` and any
+  this package (`@open.base/sdk`) by `packages/apps/cross/tauri` and any
   bundler/Node ≥22
 
 ## Rust usage
@@ -65,15 +65,15 @@ TypeScript SDK surface. Build the JS bundle with `wasm-pack` (see
 The package ships a `wasm-pack` bundle in `pkg/` — build it before consuming:
 
 ```sh
-pnpm --filter @open-base/sdk build        # bundler target (Next.js, Vite, …)
-pnpm --filter @open-base/sdk build:node   # nodejs target (plain Node ≥22)
+pnpm --filter @open.base/sdk build        # bundler target (Next.js, Vite, …)
+pnpm --filter @open.base/sdk build:node   # nodejs target (plain Node ≥22)
 ```
 
 Requires the `wasm32-unknown-unknown` Rust target and `wasm-pack`
 (`cargo install wasm-pack` or the installer script). CI installs both.
 
 ```ts
-import { OpenBase } from '@open-base/sdk';
+import { OpenBase } from '@open.base/sdk';
 
 const bz = new OpenBase({ url: 'http://localhost:8090' });
 bz.http.setToken(localStorage.getItem('token') ?? undefined);
@@ -140,7 +140,7 @@ Naming follows the previous TypeScript SDK (`perPage`, `listRule`,
 | `src/types.rs`     | wire types                                                         |
 | `src/error.rs`     | `OpenBaseError`                                                    |
 | `src/js.rs`        | `#[wasm_bindgen]` facade (wasm32 only)                             |
-| `package.json`     | `@open-base/sdk` — wasm-pack bundle → `pkg/`                       |
+| `package.json`     | `@open.base/sdk` — wasm-pack bundle → `pkg/`                       |
 
 ## Commands
 
@@ -148,5 +148,5 @@ Naming follows the previous TypeScript SDK (`perPage`, `listRule`,
 cargo check -p open-base-sdk                                    # native
 cargo check -p open-base-sdk --target wasm32-unknown-unknown    # wasm
 cargo test -p open-base-sdk                                     # unit + mock-server tests
-pnpm --filter @open-base/sdk build                              # JS bundle (needs wasm-pack)
+pnpm --filter @open.base/sdk build                              # JS bundle (needs wasm-pack)
 ```

@@ -11,7 +11,7 @@
   (router, `rust-embed` dashboard, `serve_http`).
 - **`crates/open-base-mcp`** — newline-delimited JSON-RPC 2.0 MCP server;
   depends on `open-base-core` only (stateless DBML tools need no DB).
-- **`crates/open-base-sdk`** — `@open-base/sdk`: Rust client + `wasm_bindgen` JS
+- **`crates/open-base-sdk`** — `@open.base/sdk`: Rust client + `wasm_bindgen` JS
   facade (`wasm-pack build` → `pkg/`).
 - **`crates/open-base`** — thin binary: `serve` (HTTP), `mcp serve`
   (stdio/`--http`/`--kv`), `db`, `kv`.
@@ -42,7 +42,7 @@
   (JSON-RPC)     (CacheStore +  (DBML→SQL/Mermaid/SVG)
                  kvproto TCP)
         │
-  open-base-sdk (@open-base/sdk: Rust + WASM JS facade)
+  open-base-sdk (@open.base/sdk: Rust + WASM JS facade)
 ```
 
 ## Request lifecycle

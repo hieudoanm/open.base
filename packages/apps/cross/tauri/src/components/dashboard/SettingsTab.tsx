@@ -1,6 +1,6 @@
 'use client';
 
-import type { ApiKey, CreatedApiKey, MigrationRecord } from '@open-base/sdk';
+import type { ApiKey, CreatedApiKey, MigrationRecord } from '@open.base/sdk';
 import { useCallback, useEffect, useState } from 'react';
 import {
   apiDelete,

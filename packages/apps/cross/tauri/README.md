@@ -2,7 +2,7 @@
 
 Supabase/PocketBase-style control plane and live demo for the
 [OpenBase](../../../README.md) BaaS — Next.js + Tailwind CSS + DaisyUI, powered
-by [`@open-base/sdk`](../../../crates/open-base-sdk), the Rust SDK compiled to
+by [`@open.base/sdk`](../../../crates/open-base-sdk), the Rust SDK compiled to
 WASM (`workspace:*` dependency).
 
 ## Demo gallery
@@ -60,7 +60,7 @@ SPA), so pages are linkable and browser navigation works naturally.
 
 ```bash
 # 1. SDK must be built once
-pnpm --filter @open-base/sdk build   # wasm-pack → crates/open-base-sdk/pkg/
+pnpm --filter @open.base/sdk build   # wasm-pack → crates/open-base-sdk/pkg/
 
 # 2. OpenBase server (any data dir)
 OPEN_BASE_DATA=/tmp/open-base-demo PORT=8090 JWT_SECRET=dev ./target/debug/open-base serve

@@ -1,4 +1,4 @@
-// Entry point for `@open-base/sdk` — re-exports the wasm-bindgen bundle in
+// Entry point for `@open.base/sdk` — re-exports the wasm-bindgen bundle in
 // `pkg/` (built by `pnpm build` → wasm-pack) plus JS-side helpers.
 export * from './pkg/open_base_sdk.js';
 

@@ -1,5 +1,5 @@
 {
-  "name": "@open-base/sdk",
+  "name": "@open.base/sdk",
   "version": "0.0.1",
   "private": true,
   "description": "Rust client SDK for the OpenBase BaaS — auth, records, files, realtime, flags, functions. Compiles to wasm32 for Node/browser usage.",

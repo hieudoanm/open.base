@@ -1,4 +1,4 @@
-import type { OpenBase } from '@open-base/sdk';
+import type { OpenBase } from '@open.base/sdk';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RealtimeTab from '../RealtimeTab';

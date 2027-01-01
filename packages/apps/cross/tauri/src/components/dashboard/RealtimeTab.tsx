@@ -1,6 +1,6 @@
 'use client';
 
-import type { Collection, RealtimeEvent } from '@open-base/sdk';
+import type { Collection, RealtimeEvent } from '@open.base/sdk';
 import { useEffect, useRef, useState } from 'react';
 import { getOpenBase } from '@/lib/open-base';
 import { timeAgo } from '@/lib/format';

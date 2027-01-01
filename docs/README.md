@@ -48,7 +48,7 @@ and Supabase.
 - **P0** — HTTP API, auth (JWT), collections/records, admin dashboard, SQLite
   persistence, MCP server.
 - **P1** — Realtime (WS/SSE), webhooks, cron, secrets vault, KV store, DBML
-  converter, SDK (`@open-base/sdk`), demo app.
+  converter, SDK (`@open.base/sdk`), demo app.
 
 ## 4. Functional requirements
 
@@ -77,7 +77,7 @@ See [`01-requirements.md`](01-requirements.md).
 | `open-base db`              | DBML → SQL / Mermaid / SVG converter               |
 | `open-base kv`              | Redis-style TCP key-value listener                 |
 | `packages/landing`          | Marketing + `/docs` site → GitHub Pages            |
-| `packages/apps/cross/tauri` | Live demo SPA exercising `@open-base/sdk`          |
+| `packages/apps/cross/tauri` | Live demo SPA exercising `@open.base/sdk`          |
 
 ## 7. Technical architecture
 

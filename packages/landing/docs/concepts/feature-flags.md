@@ -113,7 +113,7 @@ Every mutation broadcasts a `_flags` record-change event on the WebSocket hub
 (`collection: "_flags"`), so subscribed clients can invalidate cached flag state
 immediately.
 
-Flags are also reachable outside HTTP: the `@open-base/sdk` client exposes
+Flags are also reachable outside HTTP: the `@open.base/sdk` client exposes
 `bz.flags` (`list`/`get`/`upsert`/`update`/`remove`/`evaluate`), and the MCP
 server exposes `open_base_flags_*` tools that share the same `_flags` table — a
 flag written over MCP is live for `evaluate` immediately.

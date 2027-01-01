@@ -1,5 +1,5 @@
 {
-  "name": "@open-base/workspace",
+  "name": "@open.base/workspace",
   "version": "0.0.1",
   "private": true,
   "description": "OpenBase — single-binary BaaS (Rust) plus Rust SDK (wasm), demo app and landing/docs site",

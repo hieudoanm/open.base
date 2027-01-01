@@ -15,6 +15,6 @@
 | MCP server          | stdio JSON-RPC, streamable HTTP `/mcp`, optional KV proxy tools     |
 | DBML converter      | `open-base db` → SQL DDL, Mermaid ER, SVG; `/api/dbml/*`, MCP tools |
 | KV server           | `open-base kv` TCP listener, Redis-style protocol                   |
-| SDK                 | `@open-base/sdk` Rust + WASM JS client                              |
+| SDK                 | `@open.base/sdk` Rust + WASM JS client                              |
 | Landing + docs      | `packages/landing` marketing + `/docs` → GitHub Pages               |
 | Demo app            | `packages/apps/cross/tauri` live SPA on :3001                       |

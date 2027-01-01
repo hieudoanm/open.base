@@ -1,6 +1,6 @@
 'use client';
 
-import type { AuthSession, PasskeyRecord, User } from '@open-base/sdk';
+import type { AuthSession, PasskeyRecord, User } from '@open.base/sdk';
 import { useCallback, useEffect, useState } from 'react';
 import {
   apiDelete,

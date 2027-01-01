@@ -1,6 +1,6 @@
 'use client';
 
-import type { Bucket, FileRecord } from '@open-base/sdk';
+import type { Bucket, FileRecord } from '@open.base/sdk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getOpenBase } from '@/lib/open-base';
 import { errorMessage } from '@/lib/api';

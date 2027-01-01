@@ -1,6 +1,6 @@
 'use client';
 
-import type { EdgeFunction, FunctionLog } from '@open-base/sdk';
+import type { EdgeFunction, FunctionLog } from '@open.base/sdk';
 import { useCallback, useEffect, useState } from 'react';
 import { getOpenBase } from '@/lib/open-base';
 import { errorMessage } from '@/lib/api';

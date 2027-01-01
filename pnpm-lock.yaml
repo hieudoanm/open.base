@@ -222,7 +222,7 @@ importers:
 
   packages/apps/cross/tauri:
     dependencies:
-      '@open-base/sdk':
+      '@open.base/sdk':
         specifier: workspace:*
         version: link:../../../../crates/open-base-sdk
       daisyui:

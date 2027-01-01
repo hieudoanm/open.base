@@ -1,6 +1,6 @@
 'use client';
 
-import type { Collection, RecordData } from '@open-base/sdk';
+import type { Collection, RecordData } from '@open.base/sdk';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { getOpenBase } from '@/lib/open-base';
 import { shortId, timeAgo, tryParseJson } from '@/lib/format';

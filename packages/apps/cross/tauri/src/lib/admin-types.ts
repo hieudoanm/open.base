@@ -8,7 +8,7 @@ export interface Permission {
 }
 
 export interface UsersPage {
-  users: import('@open-base/sdk').User[];
+  users: import('@open.base/sdk').User[];
   total: number;
   page: number;
   per_page: number;

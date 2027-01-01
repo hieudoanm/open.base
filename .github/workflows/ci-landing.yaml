@@ -52,16 +52,16 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck landing
-        run: pnpm --filter @open-base/landing run typecheck
+        run: pnpm --filter @open.base/landing run typecheck
 
       - name: Lint landing
-        run: pnpm --filter @open-base/landing run lint
+        run: pnpm --filter @open.base/landing run lint
 
       - name: Test landing
-        run: pnpm --filter @open-base/landing run test:coverage
+        run: pnpm --filter @open.base/landing run test:coverage
 
       - name: Build landing (Next.js static export)
-        run: pnpm --filter @open-base/landing run build
+        run: pnpm --filter @open.base/landing run build
 
       - name: Delete stale Pages artifacts
         uses: actions/github-script@v9.0.0

@@ -15,11 +15,11 @@ and Supabase; see the feature comparison in [`README.md`](./README.md).
 | `crates/open-base-dbml`     | DBML parser + SQL/Mermaid/SVG generators — powers `open-base db`, `/api/dbml/*`, `open_base_dbml_*` MCP tools. See `crates/open-base-dbml/AGENTS.md`.                        |
 | `crates/open-base-server`   | Everything HTTP: feature modules + `app.rs` (router, embedded dashboard via `rust-embed`, `serve_http`). See `crates/open-base-server/AGENTS.md`.                            |
 | `crates/open-base-mcp`      | MCP stdio server (newline-delimited JSON-RPC 2.0) exposing the DB as tools. See `crates/open-base-mcp/AGENTS.md`.                                                            |
-| `crates/open-base-sdk`      | `@open-base/sdk` — Rust client SDK (native + `wasm32-unknown-unknown`) with a `#[wasm_bindgen]` JS facade; `wasm-pack build` → `pkg/`. See `crates/open-base-sdk/AGENTS.md`. |
+| `crates/open-base-sdk`      | `@open.base/sdk` — Rust client SDK (native + `wasm32-unknown-unknown`) with a `#[wasm_bindgen]` JS facade; `wasm-pack build` → `pkg/`. See `crates/open-base-sdk/AGENTS.md`. |
 | `crates/open-base`          | Thin binary: `open-base` / `open-base serve` → HTTP, `open-base mcp serve` → MCP.                                                                                            |
 | `.github/workflows/ci.yaml` | Pages deploy + release binary jobs.                                                                                                                                          |
 | `packages/landing`          | Next.js + Tailwind landing page **and** docs site (`/docs/*`) → GitHub Pages. See `packages/landing/AGENTS.md`.                                                              |
-| `packages/apps/cross/tauri` | `@open-base/tauri` — live demo SPA (Next.js + Tailwind + DaisyUI) exercising the SDK via `workspace:*`. `npm run dev` → :3001. See `packages/apps/cross/tauri/AGENTS.md`.    |
+| `packages/apps/cross/tauri` | `@open.base/tauri` — live demo SPA (Next.js + Tailwind + DaisyUI) exercising the SDK via `workspace:*`. `npm run dev` → :3001. See `packages/apps/cross/tauri/AGENTS.md`.    |
 
 ## Commands
 

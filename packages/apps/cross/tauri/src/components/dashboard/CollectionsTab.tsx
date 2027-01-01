@@ -1,6 +1,6 @@
 'use client';
 
-import type { Collection } from '@open-base/sdk';
+import type { Collection } from '@open.base/sdk';
 import { useCallback, useEffect, useState } from 'react';
 import { getOpenBase } from '@/lib/open-base';
 import { JsonPreview } from './ui';
